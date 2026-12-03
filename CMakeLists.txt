@@ -37,10 +37,6 @@ if(MSVC)
         add_compile_options(/O2)
         add_compile_definitions(NDEBUG)
     endif()
-    # Enable SSE4.2 on x86_64 Windows
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-        add_compile_options(/arch:AVX)
-    endif()
 else()
     # GCC/Clang flags
     add_compile_options(-Wall -Wextra -Wpedantic)
@@ -58,10 +54,6 @@ else()
     else()
         add_compile_options(-O2)
         add_compile_definitions(NDEBUG)
-    endif()
-    # Enable SSE4.2 on x86_64
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-        add_compile_options(-msse4.2)
     endif()
 endif()
 
