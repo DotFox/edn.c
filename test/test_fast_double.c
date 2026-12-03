@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "../include/edn.h"
@@ -197,6 +198,114 @@ TEST(test_double_common_values) {
     }
 }
 
+/* Correct rounding (issue #27). */
+typedef struct {
+    const char* input;
+    double expected;
+} double_case_t;
+
+#define CASE(x) {#x, x}
+
+static bool check_double_cases(const double_case_t* cases, size_t count) {
+    bool ok = true;
+    for (size_t i = 0; i < count; i++) {
+        edn_result_t r = edn_read(cases[i].input, strlen(cases[i].input));
+        double d = 0.0;
+        if (r.error != EDN_OK || edn_type(r.value) != EDN_TYPE_FLOAT ||
+            !edn_double_get(r.value, &d)) {
+            printf("\n      %s: not parsed as a float", cases[i].input);
+            ok = false;
+        } else if (d != cases[i].expected) {
+            printf("\n      %s: expected %.17g, got %.17g", cases[i].input, cases[i].expected, d);
+            ok = false;
+        }
+        edn_free(r.value);
+    }
+    return ok;
+}
+
+TEST(test_fast_double_issue_27_examples) {
+    static const double_case_t cases[] = {
+        CASE(1.2), CASE(0.3), CASE(1.2e-3), CASE(0.9500774600315), CASE(-1.2), CASE(-0.3),
+    };
+    assert_true(check_double_cases(cases, sizeof(cases) / sizeof(cases[0])));
+}
+
+TEST(test_fast_double_negative_exponents_correctly_rounded) {
+    /* Two inputs per effective exponent -1..-22 (decimal-point and e-notation),
+     * each one misrounded by multiplying with the inexact 1e-k. Plus fast-path
+     * boundaries: max 15-digit mantissa and exponent -22. */
+    static const double_case_t cases[] = {
+        CASE(3.4),
+        CASE(63e-1),
+        CASE(2.28),
+        CASE(205386982542441e-2),
+        CASE(13.716),
+        CASE(2028465e-3),
+        CASE(67657481.6582),
+        CASE(226e-4),
+        CASE(0.00035),
+        CASE(752715e-5),
+        CASE(0.003017),
+        CASE(8454606014e-6),
+        CASE(5082.9578815),
+        CASE(85999e-7),
+        CASE(798023.31552011),
+        CASE(44075585992e-8),
+        CASE(25014.415949303),
+        CASE(675399725582353e-9),
+        CASE(0.0007975774),
+        CASE(232588151931837e-10),
+        CASE(0.00000041339),
+        CASE(6416324555417e-11),
+        CASE(0.000000000077),
+        CASE(22e-12),
+        CASE(6.0200472810511),
+        CASE(72803790813737e-13),
+        CASE(0.00462550667112),
+        CASE(346e-14),
+        CASE(0.000003580063711),
+        CASE(3702430458648e-15),
+        CASE(0.0007181619528819),
+        CASE(69420626229654e-16),
+        CASE(0.00000509863733292),
+        CASE(46114387363e-17),
+        CASE(0.000606662913588881),
+        CASE(774e-18),
+        CASE(0.0000000000007637332),
+        CASE(1853517e-19),
+        CASE(0.00000000000689591512),
+        CASE(5358248267484e-20),
+        CASE(0.000000000000000000982),
+        CASE(892343669e-21),
+        CASE(0.0000000000000000000644),
+        CASE(817303528632749e-22),
+        /* fast-path boundaries */
+        CASE(1e-22),
+        CASE(999999999999999e-22),
+        CASE(999999999999999e-1),
+        CASE(0.999999999999999),
+    };
+    assert_true(check_double_cases(cases, sizeof(cases) / sizeof(cases[0])));
+}
+
+TEST(test_fast_double_negative_sign_is_symmetric) {
+    /* -x must be exactly the negation of x (sign is applied after rounding) */
+    const char* inputs[] = {"1.2", "0.3", "817303528632749e-22", "0.9500774600315"};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        char neg[64];
+        snprintf(neg, sizeof(neg), "-%s", inputs[i]);
+        edn_result_t p = edn_read(inputs[i], strlen(inputs[i]));
+        edn_result_t n = edn_read(neg, strlen(neg));
+        double dp = 0.0, dn = 0.0;
+        bool ok = edn_double_get(p.value, &dp) && edn_double_get(n.value, &dn);
+        edn_free(p.value);
+        edn_free(n.value);
+        assert_true(ok);
+        assert_double_eq(dn, -dp);
+    }
+}
+
 int main(void) {
     printf("Running fast double parsing tests...\n\n");
 
@@ -212,6 +321,9 @@ int main(void) {
     RUN_TEST(test_fast_double_very_small);
     RUN_TEST(test_double_in_vector);
     RUN_TEST(test_double_common_values);
+    RUN_TEST(test_fast_double_issue_27_examples);
+    RUN_TEST(test_fast_double_negative_exponents_correctly_rounded);
+    RUN_TEST(test_fast_double_negative_sign_is_symmetric);
 
     TEST_SUMMARY("fast double parsing");
 }

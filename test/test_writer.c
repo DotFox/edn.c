@@ -123,6 +123,30 @@ TEST(write_float_shortest_tenth) {
     free(s);
 }
 
+/* Issue #27 */
+TEST(write_float_roundtrip_preserves_decimals) {
+    const char* inputs[] = {"1.2",
+                            "0.3",
+                            "0.0012",
+                            "0.9500774600315",
+                            "-1.2",
+                            "13.716",
+                            "6.0200472810511",
+                            "0.00035",
+                            "67657481.6582",
+                            "798023.31552011"};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        char* s = write_roundtrip(inputs[i]);
+        assert(s != NULL);
+        bool same = strcmp(s, inputs[i]) == 0;
+        if (!same) {
+            printf("\n      %s was written back as %s", inputs[i], s);
+        }
+        free(s);
+        assert_true(same);
+    }
+}
+
 TEST(write_float_shortest_scientific_fixed) {
     /* 1.5e10 is within fixed-notation range (exp 10 < 21). */
     char* s = write_roundtrip("1.5e10");
@@ -2418,6 +2442,7 @@ int main(void) {
     RUN_TEST(write_float_shortest_one);
     RUN_TEST(write_float_shortest_pi_approx);
     RUN_TEST(write_float_shortest_tenth);
+    RUN_TEST(write_float_roundtrip_preserves_decimals);
     RUN_TEST(write_float_shortest_scientific_fixed);
     RUN_TEST(write_float_shortest_negative_zero);
     RUN_TEST(write_float_shortest_hundred);
