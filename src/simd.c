@@ -60,11 +60,9 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
             v128_t chunk = wasm_v128_load((const v128_t*) ptr);
 
             /* Range check for 0x09-0x0D (tab, LF, VT, FF, CR)
-             * Remap to 0x76-0x7C then signed compare with 0x75 and 0x7D */
+             * Remap to 0x7B-0x7F then signed compare with 0x7A */
             v128_t shifted1 = wasm_i8x16_add(chunk, wasm_i8x16_splat(0x7F - 0x0D));
-            v128_t in_range1 =
-                wasm_v128_and(wasm_i8x16_gt(shifted1, wasm_i8x16_splat(0x7F - 0x0D + 0x09 - 1)),
-                              wasm_i8x16_lt(shifted1, wasm_i8x16_splat((int8_t) 0x80)));
+            v128_t in_range1 = wasm_i8x16_gt(shifted1, wasm_i8x16_splat(0x7F - 0x0D + 0x09 - 1));
 
             /* Range check for 0x1C-0x20 (FS, GS, RS, US, space)
              * Remap to 0x7B-0x7F then signed compare with 0x7A */
@@ -161,17 +159,14 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
             uint8x16_t chunk = vld1q_u8((const uint8_t*) ptr);
 
             /* Range check for 0x09-0x0D (tab, LF, VT, FF, CR)
-             * Remap to 0x76-0x7A then signed compare with 0x75 */
+             * Remap to 0x7B-0x7F then signed compare with 0x7A */
             int8x16_t shifted1 = vreinterpretq_s8_u8(vaddq_u8(chunk, vdupq_n_u8(0x7F - 0x0D)));
-            uint8x16_t in_range1 = vandq_u8(
-                vreinterpretq_u8_s8(vcgtq_s8(shifted1, vdupq_n_s8(0x7F - 0x0D + 0x09 - 1))),
-                vreinterpretq_u8_s8(vcltq_s8(shifted1, vdupq_n_s8((int8_t) 0x80))));
+            uint8x16_t in_range1 = vcgtq_s8(shifted1, vdupq_n_s8(0x7F - 0x0D + 0x09 - 1));
 
             /* Range check for 0x1C-0x20 (FS, GS, RS, US, space)
              * Remap to 0x7B-0x7F then signed compare with 0x7A */
             int8x16_t shifted2 = vreinterpretq_s8_u8(vaddq_u8(chunk, vdupq_n_u8(0x7F - 0x20)));
-            uint8x16_t in_range2 =
-                vreinterpretq_u8_s8(vcgtq_s8(shifted2, vdupq_n_s8(0x7F - 0x20 + 0x1C - 1)));
+            uint8x16_t in_range2 = vcgtq_s8(shifted2, vdupq_n_s8(0x7F - 0x20 + 0x1C - 1));
 
             /* Individual check for comma */
             uint8x16_t is_comma = vceqq_u8(chunk, vdupq_n_u8(0x2C));
@@ -252,11 +247,9 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
             __m128i chunk = _mm_loadu_si128((const __m128i*) ptr);
 
             /* Range check for 0x09-0x0D (tab, LF, VT, FF, CR)
-             * Remap to 0x76-0x7A then signed compare with 0x75 */
+             * Remap to 0x7B-0x7F then signed compare with 0x7A */
             __m128i shifted1 = _mm_add_epi8(chunk, _mm_set1_epi8(0x7F - 0x0D));
-            __m128i in_range1 =
-                _mm_and_si128(_mm_cmpgt_epi8(shifted1, _mm_set1_epi8(0x7F - 0x0D + 0x09 - 1)),
-                              _mm_cmplt_epi8(shifted1, _mm_set1_epi8((char) 0x80)));
+            __m128i in_range1 = _mm_cmpgt_epi8(shifted1, _mm_set1_epi8(0x7F - 0x0D + 0x09 - 1));
 
             /* Range check for 0x1C-0x20 (FS, GS, RS, US, space)
              * Remap to 0x7B-0x7F then signed compare with 0x7A */
@@ -600,8 +593,7 @@ const char* edn_simd_scan_digits(const char* ptr, const char* end) {
         /* Check if all bytes are digits ('0'-'9' = 0x30-0x39)
          * Remap to 0x76-0x7F then signed compare with 0x75 */
         int8x16_t shifted = vreinterpretq_s8_u8(vaddq_u8(chunk, vdupq_n_u8(0x7F - '9')));
-        uint8x16_t is_digit =
-            vreinterpretq_u8_s8(vcgtq_s8(shifted, vdupq_n_s8(0x7F - '9' + '0' - 1)));
+        uint8x16_t is_digit = vcgtq_s8(shifted, vdupq_n_s8(0x7F - '9' + '0' - 1));
 
         /* Build a 16-bit mask: bit i == 1 → byte i is a digit */
         uint16_t mask = edn_neon_movemask_u8(is_digit);

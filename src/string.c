@@ -594,8 +594,9 @@ edn_value_t* edn_parse_text_block(edn_parser_t* parser) {
         /* Calculate leading whitespace for this line:
          * - If line has content: distance from line_start to content_start
          * - If blank line: total line length (all whitespace) */
-        size_t ws_prefix = parsed->content_start ? (parsed->content_start - parsed->line_start)
-                                                 : parsed->line_length;
+        size_t ws_prefix = parsed->content_start
+                               ? (size_t) (parsed->content_start - parsed->line_start)
+                               : parsed->line_length;
 
         if (parsed->content_length > 0 || parsed->terminal) {
             /* Line has content OR is closing delimiter - include in lwp calculation */

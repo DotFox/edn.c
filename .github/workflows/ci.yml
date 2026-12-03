@@ -11,15 +11,27 @@ permissions:
 
 jobs:
   test-linux:
-    name: Test on Linux (${{ matrix.compiler }})
-    runs-on: ubuntu-latest
+    name: Test on Linux ${{ matrix.arch }} (${{ matrix.compiler }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
         compiler: [gcc, clang]
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
 
     steps:
     - name: Checkout code
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+    - name: Show architecture and compiler
+      run: |
+        uname -m
+        ${{ matrix.compiler }} --version
+        ${{ matrix.compiler }} -dumpmachine
 
     - name: Build library (${{ matrix.compiler }})
       run: |
