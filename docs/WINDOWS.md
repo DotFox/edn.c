@@ -147,9 +147,8 @@ make clean
 EDN.C automatically detects and uses SIMD instructions:
 
 ### x86_64 (Intel/AMD)
-- **SSE4.2** is used by default (available on all modern x86_64 CPUs)
-- MSVC: Enabled with `/arch:AVX` (includes SSE4.2)
-- GCC/Clang: Enabled with `-msse4.2`
+- **SSE2** is used, which is part of the x86-64 baseline (every x86_64 CPU supports it)
+- MSVC, GCC and Clang: no `/arch` or `-m` flags needed
 
 ### ARM64 (Windows on ARM)
 - **NEON** is enabled by default on ARM64

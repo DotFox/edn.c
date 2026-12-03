@@ -201,7 +201,7 @@ typedef struct {
 
 **Targets**:
 - **ARM64**: NEON (default on Apple Silicon, AWS Graviton)
-- **x86_64**: SSE4.2 (baseline), AVX2 (optional)
+- **x86_64**: SSE2 (part of the x86-64 baseline; no compiler flags required)
 
 **Hot paths**:
 1. **Whitespace skipping** (`src/simd.c`):
@@ -223,7 +223,7 @@ typedef struct {
 **Platform detection**:
 ```c
 #if defined(__x86_64__)
-    #include <immintrin.h>  // SSE4.2, AVX2
+    #include <emmintrin.h>  // SSE2
     #define SIMD_ENABLED 1
 #elif defined(__aarch64__)
     #include <arm_neon.h>   // NEON

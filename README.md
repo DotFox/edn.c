@@ -21,7 +21,7 @@ A fast, zero-copy EDN (Extensible Data Notation) reader and writer written in C1
 
 ## Features
 
-- **🚀 Fast**: SIMD-accelerated parsing with NEON (ARM64), SSE4.2 (x86_64) and SIMD128 (WebAssembly) support
+- **🚀 Fast**: SIMD-accelerated parsing with NEON (ARM64), SSE2 (x86_64) and SIMD128 (WebAssembly) support
 - **🌐 WebAssembly**: Full WASM SIMD128 support for high-performance parsing in browsers and Node.js
 - **💾 Zero-copy**: Minimal allocations, references input data where possible
 - **🎯 Simple API**: Easy-to-use interface with comprehensive type support
@@ -76,9 +76,10 @@ A fast, zero-copy EDN (Extensible Data Notation) reader and writer written in C1
 - C11 compatible compiler (GCC 4.9+, Clang 3.1+, MSVC 2015+)
 - Make (Unix/macOS) or CMake (Windows/cross-platform)
 - Supported platforms:
-  - **macOS** (Apple Silicon M1/M2/M3, Intel) - NEON/SSE4.2 SIMD
-  - **Linux** (ARM64, x86_64) - NEON/SSE4.2 SIMD
-  - **Windows** (x86_64, ARM64) - NEON/SSE4.2 SIMD via MSVC/MinGW/Clang
+  - **macOS** (Apple Silicon M1/M2/M3, Intel) - NEON/SSE2 SIMD
+  - **Linux** (ARM64, x86_64) - NEON/SSE2 SIMD
+  - **Windows** (x86_64, ARM64) - NEON/SSE2 SIMD via MSVC/MinGW/Clang
+  - **FreeBSD/OpenBSD** (amd64, arm64) - NEON/SSE2 SIMD; build with GNU make (`gmake`); not covered by CI
   - **WebAssembly** - SIMD128 support for browsers and Node.js
 
 ### Build Library
@@ -2329,7 +2330,7 @@ See `bench/` directory for detailed benchmarking tools and results.
 - Comments (`;` line comments)
 - Duplicate detection for maps/sets
 - Deep structural equality, comparison, and hashing
-- SIMD optimization for ARM64 (NEON) and x86_64 (SSE4.2)
+- SIMD optimization for ARM64 (NEON) and x86_64 (SSE2, the x86-64 baseline: no special CPU flags required)
 - Cross-platform support (Unix, macOS, Linux, Windows)
 - Writer: value-tree serializer to string/buffer/FILE/callback with Ryū doubles, sortable map/set output, and round-trip fidelity
 - Pretty-print: Clojure pprint-style default-dispatch indentation

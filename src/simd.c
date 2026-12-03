@@ -204,12 +204,11 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
 }
 
 #elif defined(__x86_64__) || defined(_M_X64)
-/* x86_64 SSE4.2 implementation */
+/* x86_64 SSE2 implementation (SSE2 is part of the x86-64 baseline: no -m flags needed) */
 #if defined(_MSC_VER)
 #include <intrin.h> /* MSVC: includes all SSE/AVX intrinsics */
 #else
-#include <emmintrin.h> /* GCC/Clang: SSE2 (_mm_loadu_si128, _mm_set1_epi8) */
-#include <smmintrin.h> /* GCC/Clang: SSE4.1 (_mm_cmpeq_epi8, etc.) */
+#include <emmintrin.h> /* GCC/Clang: SSE2 only; do not use newer intrinsics here */
 #endif
 
 /* SIMD function to find newline character in comment */

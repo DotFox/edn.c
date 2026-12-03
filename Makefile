@@ -1,5 +1,5 @@
 # EDN.C Makefile
-# Supports x86_64 (SSE4.2, AVX2) and ARM64 (NEON) SIMD
+# Supports x86_64 (SSE2) and ARM64 (NEON) SIMD
 # WebAssembly support via Emscripten
 
 # Native build tools
@@ -15,27 +15,11 @@ INCLUDES = -Iinclude -Isrc
 LDFLAGS =
 
 # Detect platform
-UNAME_M := $(shell uname -m)
 UNAME_S := $(shell uname -s)
 
-# Platform-specific flags
-ifeq ($(UNAME_M),arm64)
-    # Apple Silicon M1/M2 - NEON enabled by default
-    ARCH_FLAGS =
-    ARCH = arm64
-else ifeq ($(UNAME_M),aarch64)
-    # ARM64 Linux
-    ARCH_FLAGS =
-    ARCH = arm64
-else ifeq ($(UNAME_M),x86_64)
-    # x86_64 - use SSE4.2 as baseline
-    ARCH_FLAGS = -msse4.2
-    ARCH = x86_64
-else
-    # Unknown architecture
-    ARCH_FLAGS =
-    ARCH = generic
-endif
+TARGET := $(shell $(CC) -dumpmachine 2>/dev/null || uname -m)
+
+ARCH_FLAGS ?=
 
 # Platform-specific libraries
 ifeq ($(UNAME_S),Linux)
@@ -342,7 +326,7 @@ uninstall:
 info:
 	@echo "EDN.C Build Configuration"
 	@echo "========================="
-	@echo "Architecture: $(ARCH)"
+	@echo "Target:       $(TARGET)"
 	@echo "Compiler:     $(CC)"
 	@echo "CFLAGS:       $(CFLAGS) $(ARCH_FLAGS)"
 	@echo "Debug:        $(DEBUG)"

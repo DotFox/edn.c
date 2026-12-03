@@ -159,8 +159,7 @@ static bool newline_find_all_simd(newline_positions_t* positions, const char* da
 #if defined(_MSC_VER)
 #include <intrin.h> /* MSVC: includes all SSE/AVX intrinsics */
 #else
-#include <emmintrin.h> /* GCC/Clang: SSE2 (_mm_loadu_si128, _mm_set1_epi8) */
-#include <smmintrin.h> /* GCC/Clang: SSE4.1 (_mm_cmpeq_epi8, etc.) */
+#include <emmintrin.h> /* GCC/Clang: SSE2 only (x86-64 baseline) */
 #endif
 
 static bool newline_find_all_simd(newline_positions_t* positions, const char* data, size_t length) {
