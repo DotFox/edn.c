@@ -132,6 +132,25 @@ jobs:
     - name: Run tests with sanitizers
       run: ctest --test-dir build-debug -C Debug --output-on-failure
 
+  test-install:
+    name: Test make install (${{ matrix.os }}${{ matrix.flags && format(', {0}', matrix.flags) || '' }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        flags: ['', 'ALL=1']
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+    - name: Ensure pkg-config is available
+      if: runner.os == 'macOS'
+      run: command -v pkg-config || brew install pkgconf
+
+    - name: Staged install, link consumer via pkg-config, uninstall
+      run: sh test/install_check.sh ${{ matrix.flags }}
+
   benchmark-linux:
     name: Benchmark on Linux
     runs-on: ubuntu-latest

@@ -105,9 +105,12 @@ $(OBJS): .build-flags
 ifeq ($(UNAME_S),Darwin)
     SHARED_LIB = libedn.dylib
     SHARED_FLAGS = -dynamiclib -install_name @rpath/$(SHARED_LIB)
+    FIX_INSTALL_NAME = install_name_tool -id $(LIBDIR)/$(SHARED_LIB) \
+                       $(DESTDIR)$(LIBDIR)/$(SHARED_LIB)
 else
     SHARED_LIB = libedn.so
     SHARED_FLAGS = -shared -fPIC
+    FIX_INSTALL_NAME = :
 endif
 
 # WebAssembly build objects and outputs
@@ -301,6 +304,39 @@ clean:
 	$(Q)rm -rf profile_*.trace
 	$(Q)rm -f .build-flags
 
+# Installation
+PREFIX       ?= /usr/local
+LIBDIR       ?= $(PREFIX)/lib
+INCLUDEDIR   ?= $(PREFIX)/include
+PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
+INSTALL      ?= install
+VERSION      ?= 0.1.0
+
+# Feature macros baked into the installed header
+FEATURE_MACROS := $(patsubst -D%,%,$(filter -DEDN_ENABLE_%,$(CFLAGS)))
+
+.PHONY: install
+install: $(LIB) $(SHARED_LIB)
+	$(INSTALL) -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(INCLUDEDIR) $(DESTDIR)$(PKGCONFIGDIR)
+	$(INSTALL) -m 644 $(LIB) $(DESTDIR)$(LIBDIR)/
+	$(INSTALL) -m 755 $(SHARED_LIB) $(DESTDIR)$(LIBDIR)/
+	$(FIX_INSTALL_NAME)
+	awk -v defs="$(FEATURE_MACROS)" '{ print } /^#define EDN_H$$/ { \
+		n = split(defs, d, " "); \
+		for (i = 1; i <= n; i++) print "#ifndef " d[i] "\n#define " d[i] "\n#endif" }' \
+		include/edn.h > $(DESTDIR)$(INCLUDEDIR)/edn.h
+	chmod 644 $(DESTDIR)$(INCLUDEDIR)/edn.h
+	printf '%s\n' 'prefix=$(PREFIX)' 'libdir=$(LIBDIR)' 'includedir=$(INCLUDEDIR)' '' \
+		'Name: edn' 'Description: Fast zero-dependency EDN reader/writer' \
+		'Version: $(VERSION)' 'Cflags: -I$${includedir}' \
+		'Libs: -L$${libdir} -ledn' 'Libs.private: $(LDLIBS)' \
+		> $(DESTDIR)$(PKGCONFIGDIR)/edn.pc
+
+.PHONY: uninstall
+uninstall:
+	rm -f $(DESTDIR)$(LIBDIR)/$(LIB) $(DESTDIR)$(LIBDIR)/$(SHARED_LIB) \
+		  $(DESTDIR)$(INCLUDEDIR)/edn.h $(DESTDIR)$(PKGCONFIGDIR)/edn.pc
+
 # Print configuration
 .PHONY: info
 info:
@@ -379,6 +415,8 @@ help:
 	@echo "  make shared           - Build shared library ($(SHARED_LIB)) for FFI"
 	@echo "  make test             - Build and run all tests"
 	@echo "  make check            - Alias for 'make test'"
+	@echo "  make install          - Install lib, header, edn.pc (PREFIX=/usr/local, DESTDIR=)"
+	@echo "  make uninstall        - Remove installed files"
 	@echo "  make cli              - Build CLI tool (examples/edn_cli)"
 	@echo "  make tui              - Build TUI viewer (examples/edn_tui)"
 	@echo "  make examples         - Build all example programs"
