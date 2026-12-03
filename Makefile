@@ -184,6 +184,10 @@ test/%: test/%.c $(LIB)
 	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 	@./$@
 
+# GNU-standard alias for 'test' (used by packagers, e.g. Nixpkgs stdenv)
+.PHONY: check
+check: test
+
 # Build and run quick benchmark
 .PHONY: bench
 bench: bench/bench_integration
@@ -374,6 +378,7 @@ help:
 	@echo "  make                  - Build static library ($(LIB))"
 	@echo "  make shared           - Build shared library ($(SHARED_LIB)) for FFI"
 	@echo "  make test             - Build and run all tests"
+	@echo "  make check            - Alias for 'make test'"
 	@echo "  make cli              - Build CLI tool (examples/edn_cli)"
 	@echo "  make tui              - Build TUI viewer (examples/edn_tui)"
 	@echo "  make examples         - Build all example programs"
