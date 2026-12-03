@@ -2134,7 +2134,7 @@ More examples available in the `examples/` directory.
 make
 
 # Build and run all tests
-make test
+make check
 
 # Build and run single test
 make test/test_numbers
@@ -2324,7 +2324,7 @@ On Unix-likes the import side is a no-op, so consumers don't need to define anyt
 Contributions are welcome! Please:
 
 1. Run `make format` before committing (auto-formats with clang-format)
-2. Ensure all tests pass with `make test`
+2. Ensure all tests pass with `make check`
 3. Add tests for new features
 4. Follow the existing code style (K&R, 4 spaces, C11, see `.clang-format`)
 
