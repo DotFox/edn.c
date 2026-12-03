@@ -160,9 +160,9 @@ $(LIB): $(OBJS)
 	$(Q)$(AR) rcs $@ $^
 
 # Build shared library
-$(SHARED_LIB): $(SRCS)
+$(SHARED_LIB): $(SRCS) .build-flags
 	@echo "  CC      $@ (shared)"
-	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) -DEDN_BUILDING_SHARED $(SHARED_FLAGS) -fPIC $^ -o $@ $(LDLIBS)
+	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) -DEDN_BUILDING_SHARED $(SHARED_FLAGS) -fPIC $(filter %.c,$^) -o $@ $(LDLIBS)
 
 # Compile source files
 %.o: %.c
