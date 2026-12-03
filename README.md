@@ -111,9 +111,50 @@ cd edn.c
 
 See **[docs/WINDOWS.md](docs/WINDOWS.md)** for detailed Windows build instructions.
 
+### Install System-Wide
+
+**Unix/macOS/Linux:**
+```bash
+# Install libedn.a, the shared library, edn.h and edn.pc under /usr/local
+sudo make install
+
+# Custom prefix (no sudo needed)
+make PREFIX=$HOME/.local install
+
+# Install with optional features enabled
+make ALL=1 install
+
+# Staged install for packagers
+make PREFIX=/usr DESTDIR=/tmp/stage install
+
+# Remove installed files (use the same PREFIX/DESTDIR as for install)
+sudo make uninstall
+```
+
+This installs:
+- `$(PREFIX)/lib/libedn.a` and `libedn.so` / `libedn.dylib`
+- `$(PREFIX)/include/edn.h`
+- `$(PREFIX)/lib/pkgconfig/edn.pc`
+
+The installed `edn.h` records the feature flags the library was built with (`CLOJURE_EXTENSION`,
+`EXPERIMENTAL_EXTENSION`, `ALL`). Programs compiled against it get the matching declarations
+without passing any `-DEDN_ENABLE_*` flags themselves. On macOS the installed `libedn.dylib`
+records its absolute install path, so linked programs find it without extra `rpath` setup.
+
+**Windows:** use CMake's install step (`cmake --install build --prefix <dir>`).
+
 ### Integrate Into Your Project
 
-**Option 1: Link static library**
+**Option 1: Use the installed library via pkg-config**
+
+```bash
+gcc -o myapp myapp.c $(pkg-config --cflags --libs edn)
+```
+
+If you installed to a custom prefix, point `pkg-config` at it:
+`export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig`.
+
+**Option 2: Link static library from the build tree**
 
 ```bash
 # Compile your code
@@ -124,7 +165,7 @@ CFLAGS += -I/path/to/edn.c/include
 LDFLAGS += -L/path/to/edn.c -ledn
 ```
 
-**Option 2: Include source directly**
+**Option 3: Include source directly**
 
 Copy `include/edn.h` and all files from `src/` into your project and compile them together.
 
@@ -2147,6 +2188,13 @@ make DEBUG=1
 make bench          # Quick benchmark
 make bench-all      # All benchmarks
 
+# Install / uninstall (PREFIX=/usr/local by default, see Install System-Wide)
+make install
+make uninstall
+
+# Verify install end to end (staged install, pkg-config consumer, uninstall)
+sh test/install_check.sh            # or: sh test/install_check.sh ALL=1
+
 # Clean build artifacts
 make clean
 
@@ -2225,6 +2273,13 @@ For detailed Windows build instructions, see **[docs/WINDOWS.md](docs/WINDOWS.md
 # Build with all Clojure extensions
 make CLOJURE_EXTENSION=1
 ```
+
+**Install options** (for `make install` / `make uninstall`):
+- `PREFIX` - Installation prefix (default `/usr/local`)
+- `DESTDIR` - Staging directory prepended to all install paths (default empty)
+- `LIBDIR`, `INCLUDEDIR`, `PKGCONFIGDIR` - Override individual directories
+  (default `$(PREFIX)/lib`, `$(PREFIX)/include`, `$(LIBDIR)/pkgconfig`)
+- `VERSION` - Version written to `edn.pc`
 
 ### Code Formatting
 
