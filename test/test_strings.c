@@ -433,15 +433,10 @@ TEST(string_get_cached_byte_length) {
     }
 }
 
-TEST(string_get_failed_decode_length) {
+TEST(read_string_invalid_escape_fails) {
     edn_result_t result = edn_read("\"bad\\q\"", 0);
-    assert_int_eq(result.error, EDN_OK);
-    for (int repeat = 0; repeat < 2; repeat++) {
-        size_t length = SIZE_MAX;
-        assert(edn_string_get(result.value, &length) == NULL);
-        assert_uint_eq(length, 0);
-    }
-    edn_free(result.value);
+    assert_int_eq(result.error, EDN_ERROR_INVALID_STRING);
+    assert_ptr_eq(result.value, NULL);
 }
 
 int main(void) {
@@ -485,7 +480,7 @@ int main(void) {
     run_test_decode_string_invalid_escape();
     run_test_decode_string_invalid_unicode();
     RUN_TEST(string_get_cached_byte_length);
-    RUN_TEST(string_get_failed_decode_length);
+    RUN_TEST(read_string_invalid_escape_fails);
 
     TEST_SUMMARY("string parsing");
 }

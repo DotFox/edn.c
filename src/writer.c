@@ -1217,16 +1217,16 @@ static int emitter_flush_prefixes(edn_emitter_t* em) {
 
 /* --- validation --- */
 
-/* Single identifier segment: non-empty, no delimiter bytes, no slash, no
- * adjacent colons. Mirrors the reader's scan_identifier validity rules for
- * a chunk that does not contain a namespace separator. */
+/* Single identifier segment: non-empty, no delimiter bytes, no '@', '`' or
+ * '~', no slash, no adjacent colons. Mirrors the reader's scan_identifier
+ * validity rules for a chunk that does not contain a namespace separator. */
 static bool valid_ident_chunk(const char* s, size_t len) {
     if (s == NULL || len == 0)
         return false;
     bool prev_colon = false;
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char) s[i];
-        if (is_delimiter(c) || c == '/')
+        if (is_identifier_end(c) || c == '/')
             return false;
         if (c == ':') {
             if (prev_colon)
@@ -1245,15 +1245,16 @@ static bool valid_kw_name(const char* s, size_t len) {
     return valid_ident_chunk(s, len) && s[0] != ':';
 }
 
-/* Symbol name / namespace: chunk-valid, does not start with ':', and does
- * not look like the start of a number (leading digit, or +/- followed by
- * a digit). Note '/' alone is a valid symbol name per the reader's special
- * case, but emit_symbol always namespaces explicitly via emit_symbol_ns,
- * so we don't carve out the lone-slash case here. */
+/* Symbol name / namespace: chunk-valid, does not start with ':' or '#'
+ * (the reader dispatches on a leading '#'), and does not look like the
+ * start of a number (leading digit, or +/- followed by a digit). Note '/'
+ * alone is a valid symbol name per the reader's special case, but
+ * emit_symbol always namespaces explicitly via emit_symbol_ns, so we don't
+ * carve out the lone-slash case here. */
 static bool valid_sym_chunk(const char* s, size_t len) {
     if (!valid_ident_chunk(s, len))
         return false;
-    if (s[0] == ':')
+    if (s[0] == ':' || s[0] == '#')
         return false;
     if (s[0] >= '0' && s[0] <= '9')
         return false;
@@ -1263,6 +1264,8 @@ static bool valid_sym_chunk(const char* s, size_t len) {
 }
 
 static bool valid_tag(const char* s, size_t len) {
+    if (len == 0 || !is_tag_start((unsigned char) s[0]))
+        return false;
     const char* slash = memchr(s, '/', len);
     if (slash == NULL)
         return valid_sym_chunk(s, len);

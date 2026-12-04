@@ -1288,9 +1288,15 @@ TEST(write_escape_unicode_supplementary_passthrough) {
 }
 
 TEST(write_escape_unicode_preserves_existing_escapes) {
-    char* s = write_with_escape_unicode("\"a\\nb\\u00E9c\"");
+    /* \uXXXX in strings is only readable with the Clojure extension. */
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    const char* input = "\"a\\nb\\u00E9c\"";
+#else
+    const char* input = "\"a\\nb\\tc\"";
+#endif
+    char* s = write_with_escape_unicode(input);
     assert(s != NULL);
-    assert_str_eq(s, "\"a\\nb\\u00E9c\"");
+    assert_str_eq(s, input);
     free(s);
 }
 

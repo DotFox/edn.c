@@ -152,9 +152,9 @@ static inline bool validate_number_delimiter(edn_parser_t* parser, const char* s
         return true;
     }
 
-    /* Structural delimiters: ), ], }, ", #, (, [, { */
-    if (next == ')' || next == ']' || next == '}' || next == '"' || next == '#' || next == '(' ||
-        next == '[' || next == '{') {
+    /* Structural delimiters: ), ], }, ", (, [, { */
+    if (next == ')' || next == ']' || next == '}' || next == '"' || next == '(' || next == '[' ||
+        next == '{') {
         return true;
     }
 

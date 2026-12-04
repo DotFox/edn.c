@@ -245,11 +245,31 @@ char* edn_decode_string_with_length(edn_arena_t* arena, const char* data, size_t
 }
 
 /**
+ * Find the first invalid escape sequence in raw string content.
+ *
+ * Returns: Pointer to its backslash, or NULL if every escape is valid.
+ */
+static const char* find_invalid_escape(const char* ptr, const char* end) {
+    while ((ptr = memchr(ptr, '\\', (size_t) (end - ptr))) != NULL) {
+        /* Inner loop: back-to-back escapes need no search */
+        do {
+            const char* escape = ptr++;
+            char scratch[4]; /* An escape decodes to at most 3 bytes */
+            char* out = scratch;
+            if (!decode_escape_sequence(&ptr, end, &out)) {
+                return escape;
+            }
+        } while (ptr < end && *ptr == '\\');
+    }
+    return NULL;
+}
+
+/**
  * Read a string value from the parser.
  *
  * Handles both regular strings and text blocks (when EDN_ENABLE_EXPERIMENTAL_EXTENSION is enabled).
  * Uses SIMD-accelerated scanning for quote/backslash detection.
- * Uses lazy decoding - escape sequences are only processed when edn_string_get() is called.
+ * Escape sequences are validated here, but decoded lazily - only when edn_string_get() is called.
  *
  * Returns: Parsed string value, or NULL on error.
  */
@@ -273,6 +293,13 @@ edn_value_t* edn_read_string(edn_parser_t* parser) {
     if (!closing_quote) {
         edn_parser_set_error(parser, EDN_ERROR_INVALID_STRING, "Unterminated string", value_start,
                              parser->end);
+        return NULL;
+    }
+
+    const char* invalid_escape = has_escapes ? find_invalid_escape(start, closing_quote) : NULL;
+    if (invalid_escape) {
+        edn_parser_set_error(parser, EDN_ERROR_INVALID_STRING, "Invalid escape sequence in string",
+                             invalid_escape, invalid_escape + 2);
         return NULL;
     }
 

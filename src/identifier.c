@@ -32,8 +32,9 @@ typedef struct {
  * 
  * Uses scalar path for identifiers ≤16 bytes (80%+ of cases), SIMD for longer.
  * Finds first '/' for namespace split and stops at delimiter. Special handling
- * for "/" alone as valid symbol. Returns invalid result for empty identifiers
- * or malformed namespace syntax ("/foo" or "foo/").
+ * for "/" alone as valid symbol. Returns invalid result for empty identifiers,
+ * identifiers containing '@', '`' or '~', or malformed namespace syntax
+ * ("/foo" or "foo/").
  */
 static edn_identifier_scan_t scan_identifier(const char* ptr, const char* end) {
     edn_identifier_scan_t result = {0};
@@ -46,7 +47,7 @@ static edn_identifier_scan_t scan_identifier(const char* ptr, const char* end) {
     if (remaining <= 16) {
         while (ptr < end) {
             unsigned char c = (unsigned char) *ptr;
-            if (is_delimiter(c)) {
+            if (is_identifier_end(c)) {
                 break;
             }
             if (c == ':') {
@@ -80,7 +81,7 @@ static edn_identifier_scan_t scan_identifier(const char* ptr, const char* end) {
 
         while (ptr < end) {
             unsigned char c = (unsigned char) *ptr;
-            if (is_delimiter(c)) {
+            if (is_identifier_end(c)) {
                 break;
             }
             if (c == ':') {
@@ -99,7 +100,7 @@ static edn_identifier_scan_t scan_identifier(const char* ptr, const char* end) {
         }
     }
 
-    if (ptr == start) {
+    if (ptr == start || (ptr < end && is_invalid_constituent((unsigned char) *ptr))) {
         result.valid = false;
         return result;
     }

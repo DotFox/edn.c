@@ -82,8 +82,12 @@ SRCS = src/edn.c src/arena.c src/simd.c src/string.c src/number.c src/character.
 OBJS = $(SRCS:.c=.o)
 LIB = libedn.a
 
-# Rebuild objects whenever the feature-flag fingerprint changes.
-$(OBJS): .build-flags
+# Library headers. Every object depends on all of them, so a header-only edit
+# rebuilds the library and, through $(LIB), the tests, benchmarks and examples.
+HEADERS = $(wildcard include/*.h src/*.h src/ryu/*.h)
+
+# Rebuild objects whenever the feature-flag fingerprint or a header changes.
+$(OBJS): .build-flags $(HEADERS)
 
 # Shared library
 ifeq ($(UNAME_S),Darwin)
@@ -100,6 +104,7 @@ endif
 # WebAssembly build objects and outputs
 WASM_SRCS = $(SRCS) bindings/wasm/wasm_edn.c
 WASM_OBJS = $(WASM_SRCS:.c=.wasm.o)
+$(WASM_OBJS): $(HEADERS)
 WASM_LIB = libedn.wasm.a
 WASM_MODULE = edn.wasm
 WASM_JS = edn.js
@@ -147,7 +152,7 @@ $(LIB): $(OBJS)
 	$(Q)$(AR) rcs $@ $^
 
 # Build shared library
-$(SHARED_LIB): $(SRCS) .build-flags
+$(SHARED_LIB): $(SRCS) $(HEADERS) .build-flags
 	@echo "  CC      $@ (shared)"
 	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) -DEDN_BUILDING_SHARED $(SHARED_FLAGS) -fPIC $(filter %.c,$^) -o $@ $(LDLIBS)
 
@@ -166,7 +171,7 @@ test: $(TEST_BINS)
 	done
 
 # Build individual test
-test/%: test/%.c $(LIB)
+test/%: test/%.c test/test_framework.h $(LIB)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 	@./$@
@@ -208,7 +213,7 @@ bench-all: $(BENCH_BINS) bench-wasm
 .PHONY: bench-build
 bench-build: $(BENCH_BINS)
 
-bench/%: bench/%.c $(LIB)
+bench/%: bench/%.c $(wildcard bench/*.h) $(LIB)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) -D_POSIX_C_SOURCE=200809L -O3 $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 

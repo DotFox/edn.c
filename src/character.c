@@ -198,7 +198,7 @@ edn_value_t* edn_read_character(edn_parser_t* parser) {
         ptr++;
     }
 
-    if (codepoint > 0x10FFFF) {
+    if (codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) {
         edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,
                              "Unicode codepoint out of valid range", start, ptr);
         return NULL;

@@ -125,7 +125,10 @@ int main(void) {
     /* Strings */
     printf("\n--- String Collections ---\n");
     bench_file("strings_1000.edn", "strings_1000 (55 KB)", 0);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    /* Uses \uXXXX string escapes, which the reader only accepts with the Clojure extension */
     bench_file("strings_uni_250.edn", "strings_uni_250 (56 KB)", 0);
+#endif
 
     /* Deeply nested */
     printf("\n--- Nested Structures ---\n");
@@ -157,7 +160,9 @@ int main(void) {
     /* Strings */
     printf("\n--- String Collections ---\n");
     bench_file("strings_1000.edn", "strings_1000 (55 KB)", 1);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
     bench_file("strings_uni_250.edn", "strings_uni_250 (56 KB)", 1);
+#endif
 
     /* Deeply nested */
     printf("\n--- Nested Structures ---\n");

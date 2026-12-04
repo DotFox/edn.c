@@ -419,6 +419,7 @@ static inline edn_value_t* edn_arena_alloc_value(edn_arena_t* arena) {
  * 
  * Used by both identifier and character parsing.
  * 
+ * 2 = not a delimiter, but invalid in identifiers (stops identifier scanning)
  * 1 = delimiter (stops scanning)
  * 0 = valid character in identifiers
  */
@@ -426,14 +427,14 @@ static const uint8_t DELIMITER_TABLE[256] = {
     /* 0x00-0x1F: Control characters */
     /* Following Clojure behavior: */
     /* - Whitespace delimiters: 0x09-0x0D (tab, LF, VT, FF, CR) and 0x1C-0x1F (FS, GS, RS, US) */
-    /* - Valid in identifiers: 0x00-0x08, 0x0E-0x1B */
+    /* - Valid in identifiers: 0x00-0x08, 0x0E-0x1B (and DEL, 0x7F) */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
 
     /* 0x20-0x2F */
     1, /* 0x20: space - delimiter */
     0, /* 0x21: ! - valid */
     1, /* 0x22: " - delimiter (string) */
-    1, /* 0x23: # - delimiter (dispatch) */
+    0, /* 0x23: # - valid (dispatch only as first character) */
     0, /* 0x24: $ - valid */
     0, /* 0x25: % - valid */
     0, /* 0x26: & - valid */
@@ -457,7 +458,7 @@ static const uint8_t DELIMITER_TABLE[256] = {
     0,                            /* 0x3F: ? - valid */
 
     /* 0x40-0x5F: Uppercase letters and symbols */
-    0,                                              /* 0x40: @ - valid */
+    2,                                              /* 0x40: @ - invalid in identifiers */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* A-P */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                   /* Q-Z */
     1,                                              /* 0x5B: [ - delimiter (vector) */
@@ -467,14 +468,14 @@ static const uint8_t DELIMITER_TABLE[256] = {
     0,                                              /* 0x5F: _ - valid */
 
     /* 0x60-0x7F: Lowercase letters and symbols */
-    0,                                              /* 0x60: ` - valid */
+    2,                                              /* 0x60: ` - invalid in identifiers */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* a-p */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                   /* q-z */
     1,                                              /* 0x7B: { - delimiter (map) */
     0,                                              /* 0x7C: | - valid */
     1,                                              /* 0x7D: } - delimiter (map) */
-    0,                                              /* 0x7E: ~ - valid */
-    1,                                              /* 0x7F: DEL - delimiter */
+    2,                                              /* 0x7E: ~ - invalid in identifiers */
+    0,                                              /* 0x7F: DEL - valid (as in Clojure) */
 
     /* 0x80-0xFF: Extended ASCII / UTF-8 continuation bytes (all valid) */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -488,10 +489,31 @@ static const uint8_t DELIMITER_TABLE[256] = {
  * Single memory access, no branches.
  * Inlined for zero-cost abstraction.
  * 
- * Used by identifier and character parsing.
+ * Used by number and character parsing.
  */
 static inline bool is_delimiter(unsigned char c) {
-    return DELIMITER_TABLE[c];
+    return DELIMITER_TABLE[c] == 1;
+}
+
+/**
+ * True where identifier scanning stops: at a delimiter, or at a character
+ * that is invalid in identifiers ('@', '`', '~'). The latter makes the
+ * identifier invalid; see is_invalid_constituent().
+ */
+static inline bool is_identifier_end(unsigned char c) {
+    return DELIMITER_TABLE[c] != 0;
+}
+
+static inline bool is_invalid_constituent(unsigned char c) {
+    return DELIMITER_TABLE[c] == 2;
+}
+
+/**
+ * A tag starts with an alphabetic character. Any non-ASCII byte is accepted
+ * as one, since identifiers are not decoded.
+ */
+static inline bool is_tag_start(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80;
 }
 
 bool edn_skip_whitespace(edn_parser_t* parser);
