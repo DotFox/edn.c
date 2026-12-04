@@ -940,8 +940,9 @@ EDN_API void edn_writer_registry_destroy(edn_writer_registry_t* registry);
  *     returns -EDN_ERROR_INVALID_STATE.
  *   - edn_emit_tag records a pending tag consumed by the very next value
  *     emit (scalar, begin_<collection>, big number, or edn_emit_value).
- *     Calling edn_emit_tag twice without a value between, or finishing with
- *     a pending tag, returns -EDN_ERROR_INVALID_STATE.
+ *     Tags stack in call order: two edn_emit_tag calls before a value emit
+ *     `#a #b value`, a tagged literal whose value is a tagged literal.
+ *     Finishing with a pending tag returns -EDN_ERROR_INVALID_STATE.
  *   - edn_emit_meta (Clojure extension) declares that the next emit is a
  *     metadata payload (must be map, vector, symbol, or keyword); the
  *     emit *after* that payload is the value the metadata attaches to.
@@ -1011,16 +1012,19 @@ EDN_API int edn_emit_int(edn_emitter_t* emitter, int64_t value);
 EDN_API int edn_emit_double(edn_emitter_t* emitter, double value);
 
 /**
- * Emit a string. `len == (size_t)-1` requests strlen(s). The input is
- * validated as well-formed UTF-8; malformed input returns
- * -EDN_ERROR_INVALID_ARGUMENT.
+ * Emit a string. `s` is the string's content, not EDN source: `"` and `\`
+ * are escaped on output, all other bytes are written as they are (or as
+ * \uXXXX when options->escape_unicode is set). `len == (size_t)-1` requests
+ * strlen(s). The input is validated as well-formed UTF-8; malformed input
+ * returns -EDN_ERROR_INVALID_ARGUMENT.
  */
 EDN_API int edn_emit_string(edn_emitter_t* emitter, const char* s, size_t len);
 
 /**
  * Emit a keyword/symbol. Names and namespaces are validated against the
  * reader's identifier grammar; invalid input returns
- * -EDN_ERROR_INVALID_ARGUMENT.
+ * -EDN_ERROR_INVALID_ARGUMENT. "/" is accepted as a symbol name and as the
+ * name of a namespaced symbol or keyword (`/`, `ns//`, `:ns//`).
  */
 EDN_API int edn_emit_keyword(edn_emitter_t* emitter, const char* name);
 EDN_API int edn_emit_keyword_ns(edn_emitter_t* emitter, const char* ns, const char* name);
@@ -1074,8 +1078,9 @@ EDN_API int edn_emit_end_map(edn_emitter_t* emitter);
 
 /**
  * Record a pending tag. The very next value emitted is prefixed with
- * `#<tag> `. The tag string is copied; the caller's buffer need not
- * outlive this call. Namespaced tags using a single '/' separator are
+ * `#<tag> `. Calling it again before that value nests the tags in call
+ * order (`#a #b value`). The tag string is copied; the caller's buffer need
+ * not outlive this call. Namespaced tags using a single '/' separator are
  * accepted, e.g. `#my/tag`.
  */
 EDN_API int edn_emit_tag(edn_emitter_t* emitter, const char* tag);

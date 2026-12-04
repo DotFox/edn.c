@@ -464,6 +464,29 @@ static int emit_string_bytes_escaped(emit_ctx_t* e, const char* data, size_t len
     return 0;
 }
 
+/* Emit caller-supplied text between
+ * quotes: '"' and '\' are backslash-escaped, everything else is emitted like
+ * the bytes of a parsed string. */
+static int emit_string_text(emit_ctx_t* e, const char* s, size_t len) {
+    size_t run_start = 0;
+    for (size_t i = 0; i <= len; i++) {
+        if (i < len && s[i] != '"' && s[i] != '\\')
+            continue;
+        size_t run_len = i - run_start;
+        int r = e->escape_unicode ? emit_string_bytes_escaped(e, s + run_start, run_len)
+                                  : emit(e, s + run_start, run_len);
+        if (r != 0)
+            return e->err;
+        if (i < len) {
+            const char escaped[2] = {'\\', s[i]};
+            if (emit(e, escaped, 2) != 0)
+                return e->err;
+        }
+        run_start = i + 1;
+    }
+    return 0;
+}
+
 static int emit_string(emit_ctx_t* e, const edn_value_t* v) {
     /* Strings store raw source bytes between the quote characters. The source
      * is already valid EDN (any required escapes are present in the bytes),
@@ -1081,7 +1104,7 @@ struct edn_emitter {
      * next non-prefix value. */
     emitter_prefix_t* pending_head;
     emitter_prefix_t* pending_tail;
-    bool tag_pending; /* exactly one tag may be pending at a time */
+    bool tag_pending; /* at least one tag prefix is waiting for its value */
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     /* Meta payload state. */
@@ -1247,10 +1270,8 @@ static bool valid_kw_name(const char* s, size_t len) {
 
 /* Symbol name / namespace: chunk-valid, does not start with ':' or '#'
  * (the reader dispatches on a leading '#'), and does not look like the
- * start of a number (leading digit, or +/- followed by a digit). Note '/'
- * alone is a valid symbol name per the reader's special case, but
- * emit_symbol always namespaces explicitly via emit_symbol_ns, so we don't
- * carve out the lone-slash case here. */
+ * start of a number (leading digit, or +/- followed by a digit). The lone
+ * "/" name is handled separately by is_lone_slash(). */
 static bool valid_sym_chunk(const char* s, size_t len) {
     if (!valid_ident_chunk(s, len))
         return false;
@@ -1263,6 +1284,13 @@ static bool valid_sym_chunk(const char* s, size_t len) {
     return true;
 }
 
+/* "/" is a complete name on its own, as in the reader: `/`, `ns//`, `:ns//`
+ * and `#ns// x` are all readable. It is not a namespace, and `:/` is not a
+ * keyword. */
+static bool is_lone_slash(const char* s, size_t len) {
+    return len == 1 && s[0] == '/';
+}
+
 static bool valid_tag(const char* s, size_t len) {
     if (len == 0 || !is_tag_start((unsigned char) s[0]))
         return false;
@@ -1272,7 +1300,8 @@ static bool valid_tag(const char* s, size_t len) {
     size_t ns_len = (size_t) (slash - s);
     const char* name = slash + 1;
     size_t name_len = len - ns_len - 1;
-    return valid_sym_chunk(s, ns_len) && valid_sym_chunk(name, name_len);
+    return valid_sym_chunk(s, ns_len) &&
+           (is_lone_slash(name, name_len) || valid_sym_chunk(name, name_len));
 }
 
 static bool valid_utf8(const char* s, size_t len) {
@@ -1672,9 +1701,7 @@ int edn_emit_string(edn_emitter_t* em, const char* s, size_t len) {
         em->poisoned = true;
         return em->e.err;
     }
-    int wr =
-        em->e.escape_unicode ? emit_string_bytes_escaped(&em->e, s, len) : emit(&em->e, s, len);
-    if (wr != 0) {
+    if (emit_string_text(&em->e, s, len) != 0) {
         em->poisoned = true;
         return em->e.err;
     }
@@ -1720,7 +1747,7 @@ int edn_emit_keyword_ns(edn_emitter_t* em, const char* ns, const char* name) {
         return -EDN_ERROR_INVALID_ARGUMENT;
     if (!valid_sym_chunk(ns, strlen(ns)))
         return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!valid_kw_name(name, strlen(name)))
+    if (!is_lone_slash(name, strlen(name)) && !valid_kw_name(name, strlen(name)))
         return -EDN_ERROR_INVALID_ARGUMENT;
     int r = emitter_pre_value(em, PAYLOAD_KEYWORD);
     if (r != 0)
@@ -1735,7 +1762,7 @@ int edn_emit_keyword_ns(edn_emitter_t* em, const char* ns, const char* name) {
 int edn_emit_symbol(edn_emitter_t* em, const char* name) {
     if (em == NULL || name == NULL)
         return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!valid_sym_chunk(name, strlen(name)))
+    if (!is_lone_slash(name, strlen(name)) && !valid_sym_chunk(name, strlen(name)))
         return -EDN_ERROR_INVALID_ARGUMENT;
     int r = emitter_pre_value(em, PAYLOAD_SYMBOL);
     if (r != 0)
@@ -1752,7 +1779,7 @@ int edn_emit_symbol_ns(edn_emitter_t* em, const char* ns, const char* name) {
         return -EDN_ERROR_INVALID_ARGUMENT;
     if (!valid_sym_chunk(ns, strlen(ns)))
         return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!valid_sym_chunk(name, strlen(name)))
+    if (!is_lone_slash(name, strlen(name)) && !valid_sym_chunk(name, strlen(name)))
         return -EDN_ERROR_INVALID_ARGUMENT;
     int r = emitter_pre_value(em, PAYLOAD_SYMBOL);
     if (r != 0)
@@ -1963,11 +1990,8 @@ int edn_emit_tag(edn_emitter_t* em, const char* tag) {
     size_t tag_len = strlen(tag);
     if (!valid_tag(tag, tag_len))
         return -EDN_ERROR_INVALID_ARGUMENT;
-    if (em->tag_pending) {
-        em->poisoned = true;
-        return -EDN_ERROR_INVALID_STATE;
-    }
-    /* Build `#<tag> ` and push as a pending prefix. */
+    /* Build `#<tag> ` and push as a pending prefix. Tags stack in call order,
+     * so `#a #b value` is a tagged literal whose value is a tagged literal. */
     size_t total = 1 + tag_len + 1;
     char* buf = malloc(total);
     if (buf == NULL)
