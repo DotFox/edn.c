@@ -683,7 +683,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
     if (remaining <= 8) {
         while (ptr < end) {
             char c = *ptr;
-            if (is_delimiter(c)) {
+            if (is_identifier_end(c)) {
                 result.end = ptr;
                 return result;
             }
@@ -714,7 +714,6 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
 
         v128_t is_space = wasm_i8x16_eq(chunk, wasm_i8x16_splat(' '));
         v128_t is_quote = wasm_i8x16_eq(chunk, wasm_i8x16_splat('"'));
-        v128_t is_hash = wasm_i8x16_eq(chunk, wasm_i8x16_splat('#'));
         v128_t is_lparen = wasm_i8x16_eq(chunk, wasm_i8x16_splat('('));
         v128_t is_rparen = wasm_i8x16_eq(chunk, wasm_i8x16_splat(')'));
         v128_t is_comma = wasm_i8x16_eq(chunk, wasm_i8x16_splat(','));
@@ -729,8 +728,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         v128_t is_rbrace = wasm_i8x16_eq(chunk, wasm_i8x16_splat('}'));
         v128_t is_tilde = wasm_i8x16_eq(chunk, wasm_i8x16_splat('~'));
 
-        v128_t delim_low =
-            wasm_v128_or(wasm_v128_or(is_control, is_space), wasm_v128_or(is_quote, is_hash));
+        v128_t delim_low = wasm_v128_or(wasm_v128_or(is_control, is_space), is_quote);
 
         v128_t delim_mid1 =
             wasm_v128_or(wasm_v128_or(is_lparen, is_rparen), wasm_v128_or(is_comma, is_semi));
@@ -782,7 +780,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
                 result.first_slash = ptr + i;
             }
 
-            if (is_delimiter(c)) {
+            if (is_identifier_end(c)) {
                 result.end = ptr + i;
                 return result;
             }
@@ -808,7 +806,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
             result.first_slash = ptr;
         }
 
-        if (is_delimiter(c)) {
+        if (is_identifier_end(c)) {
             result.end = ptr;
             return result;
         }
@@ -836,7 +834,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
     if (remaining <= 8) {
         while (ptr < end) {
             char c = *ptr;
-            if (is_delimiter(c)) {
+            if (is_identifier_end(c)) {
                 result.end = ptr;
                 return result;
             }
@@ -876,10 +874,13 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         /* Most identifier chars are alphanumeric or symbols in valid ranges.
          * Delimiters cluster in specific ASCII ranges:
          * - Control chars: 0x00-0x1F (especially \t=0x09, \n=0x0A, \r=0x0D)
-         * - Structural: space=0x20, "=0x22, #=0x23, (=0x28, )=0x29, ,=0x2C
+         * - Structural: space=0x20, "=0x22, (=0x28, )=0x29, ,=0x2C
          * - Brackets: [=0x5B, \=0x5C, ]=0x5D, ^=0x5E
          * - Braces: {=0x7B, }=0x7D
          * - Other: ;=0x3B, @=0x40, `=0x60, ~=0x7E
+         *
+         * The mask must cover every byte where is_identifier_end() is true;
+         * extra bytes only cost a trip through the slow path below.
          * 
          * Fast path: Check if ALL bytes are in "definitely valid" range
          * Most common valid chars: A-Z (0x41-0x5A), a-z (0x61-0x7A), 0-9 (0x30-0x39)
@@ -893,7 +894,6 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         /* Structural delimiters in 0x20-0x2F range */
         uint8x16_t is_space = vceqq_u8(chunk, vdupq_n_u8(' '));
         uint8x16_t is_quote = vceqq_u8(chunk, vdupq_n_u8('"'));
-        uint8x16_t is_hash = vceqq_u8(chunk, vdupq_n_u8('#'));
         uint8x16_t is_lparen = vceqq_u8(chunk, vdupq_n_u8('('));
         uint8x16_t is_rparen = vceqq_u8(chunk, vdupq_n_u8(')'));
         uint8x16_t is_comma = vceqq_u8(chunk, vdupq_n_u8(','));
@@ -912,8 +912,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
 
         /* Combine all delimiter checks efficiently
          * Group by OR operations to reduce instruction count */
-        uint8x16_t delim_low =
-            vorrq_u8(vorrq_u8(is_control, is_space), vorrq_u8(is_quote, is_hash));
+        uint8x16_t delim_low = vorrq_u8(vorrq_u8(is_control, is_space), is_quote);
 
         uint8x16_t delim_mid1 =
             vorrq_u8(vorrq_u8(is_lparen, is_rparen), vorrq_u8(is_comma, is_semi));
@@ -976,7 +975,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
             }
 
             /* Check for delimiter (ends identifier) using lookup table */
-            if (is_delimiter(c)) {
+            if (is_identifier_end(c)) {
                 result.end = ptr + i;
                 return result;
             }
@@ -1005,7 +1004,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         }
 
         /* Check for delimiter using lookup table */
-        if (is_delimiter(c)) {
+        if (is_identifier_end(c)) {
             result.end = ptr;
             return result;
         }
@@ -1027,7 +1026,7 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
 
     while (ptr < end) {
         char c = *ptr;
-        if (is_delimiter(c)) {
+        if (is_identifier_end(c)) {
             result.end = ptr;
             return result;
         }

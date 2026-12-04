@@ -28,6 +28,12 @@ edn_value_t* edn_read_symbolic_value(edn_parser_t* parser) {
         return NULL;
     }
 
+    if (ptr < parser->end && !is_delimiter((unsigned char) *ptr)) {
+        edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX,
+                             "Expected delimiter after symbolic value", value_start, ptr);
+        return NULL;
+    }
+
     edn_value_t* result = edn_arena_alloc_value(parser->arena);
     if (!result) {
         edn_parser_set_error(parser, EDN_ERROR_OUT_OF_MEMORY,

@@ -33,6 +33,14 @@ edn_value_t* edn_read_tagged(edn_parser_t* parser) {
         return NULL;
     }
 
+    if (!is_tag_start((unsigned char) next)) {
+        edn_leave_depth(parser);
+        edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX,
+                             "Tag must be a symbol starting with an alphabetic character",
+                             value_start, parser->current + 1);
+        return NULL;
+    }
+
     const char* tag_start = parser->current;
 
     edn_value_t* tag_value = edn_read_identifier(parser);

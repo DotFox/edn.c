@@ -249,11 +249,12 @@ edn_read("[1\f2\x1C3]", 0);      // formfeed and file separator
 
 ### Control Characters in Identifiers
 
-Control characters `0x00-0x1F` (except whitespace delimiters) are **valid in identifiers** (symbols and keywords):
+Control characters `0x00-0x1F` (except whitespace delimiters) and `0x7F` are **valid in identifiers** (symbols and keywords):
 
 **Valid identifier characters:**
 - `0x00` - `0x08`: NUL, SOH, STX, ETX, EOT, ENQ, ACK, BEL, Backspace
 - `0x0E` - `0x1B`: Shift Out through Escape
+- `0x7F`: Delete
 
 **Examples:**
 ```c
@@ -280,6 +281,12 @@ edn_free(r2.value);
 const char data[] = {'[', 'a', 0x00, 'b', ']', 0};
 edn_result_t r = edn_read(data, 5);  // Pass exact length: 5 bytes (excluding terminator)
 ```
+
+### Other Characters in Identifiers
+
+- `#` is valid inside a symbol or keyword, but not as its first character: `a#` and `:kw#kw` are single tokens. A leading `#` starts a dispatch form (`#{`, `#_`, `##Inf`, `#tag`).
+- `@`, `` ` `` and `~` are not valid in symbols and keywords: `a~b` and `@sym` are errors.
+- A token is never cut short at an invalid character: `1#foo`, `\a#` and `##NaN123` are errors, not a value followed by leftover input.
 
 ## API Reference
 
@@ -419,6 +426,8 @@ const char *edn_string_get(const edn_value_t *value, size_t *length);
 Get UTF-8 string data. Returns NULL if value is not a string.
 
 **Lazy decoding:** For strings without escapes, creates and caches a null-terminated copy on first access. For strings with escapes (`\n`, `\t`, `\"`, etc.), decodes and caches both the result and its byte length on first call. The reported length includes embedded NUL bytes but excludes the final terminator.
+
+**Escape sequences:** `\t`, `\r`, `\n`, `\\` and `\"`, as in the EDN specification. They are validated when the string is read: an unsupported or malformed escape such as `"\x41"` fails the parse with `EDN_ERROR_INVALID_STRING`. `\uXXXX`, `\f`, `\b` and octal escapes are accepted only with `EDN_ENABLE_CLOJURE_EXTENSION`.
 
 **Example:**
 ```c
@@ -927,6 +936,8 @@ bool edn_character_get(const edn_value_t *value, uint32_t *out);
 
 Get Unicode codepoint. Returns `true` if value is `EDN_TYPE_CHARACTER`, `false` otherwise.
 
+Surrogate codepoints (`\uD800` - `\uDFFF`) are not characters and fail the parse with `EDN_ERROR_INVALID_CHARACTER`.
+
 **Example:**
 ```c
 // Named characters: \newline, \tab, \space, \return
@@ -1220,6 +1231,8 @@ edn_free(r.value);
 ### Tagged Literals
 
 Tagged literals provide extensibility: `#tag value`
+
+A tag is a symbol that starts with an alphabetic character (any non-ASCII byte counts as alphabetic), so `#=(+ 1 2)`, `#1 2` and `#!x 1` are errors.
 
 #### Basic Tagged Literal Access
 
@@ -1888,7 +1901,7 @@ typedef struct {
 - `indent` is a boolean toggle today (numeric value reserved for future use). Zero = compact; non-zero = pretty-print.
 - `sort_unordered` orders map entries and set elements by their byte-wise serialized form, giving a stable representation regardless of insertion order.
 - `emit_metadata` requires `EDN_ENABLE_CLOJURE_EXTENSION`; emits `^...` short forms for values carrying metadata.
-- `escape_unicode` escapes non-ASCII BMP bytes inside strings as `\uXXXX`; supplementary codepoints pass through as raw UTF-8.
+- `escape_unicode` escapes non-ASCII BMP bytes inside strings as `\uXXXX`; supplementary codepoints pass through as raw UTF-8. Reading the output back with EDN.C requires `EDN_ENABLE_CLOJURE_EXTENSION`, since `\uXXXX` in strings is not part of the EDN specification.
 
 Pass `NULL` for defaults (compact, no sort, no metadata, raw UTF-8, no trailing newline).
 
@@ -2265,7 +2278,7 @@ For detailed Windows build instructions, see **[docs/WINDOWS.md](docs/WINDOWS.md
 - `VERBOSE=1` - Show full compiler commands
 
 **Optional EDN features (disabled by default):**
-- `CLOJURE_EXTENSION=1` - Enable Clojure extensions (ratio, extended integers, metadata, map namespace syntax, extended characters)
+- `CLOJURE_EXTENSION=1` - Enable Clojure extensions (ratio, extended integers, metadata, map namespace syntax, extended characters, `\uXXXX`/`\f`/`\b`/octal string escapes)
 - `EXPERIMENTAL_EXTENSION=1` - Enable experimental features (text blocks, underscores in numeric literals)
 - `ALL=1` - Enable all optional features
 
@@ -2305,7 +2318,7 @@ EDN.C is designed for high performance with several optimizations:
 
 - **SIMD acceleration**: Vectorized whitespace scanning, comment skipping, and identifier parsing
 - **Zero-copy strings**: String values without escapes point directly into input buffer
-- **Lazy decoding**: Escape sequences decoded only when accessed via `edn_string_get()`
+- **Lazy decoding**: Escape sequences are validated at read time but decoded only when accessed via `edn_string_get()`
 - **Arena allocation**: Single bulk allocation and deallocation eliminates malloc overhead
 - **Efficient collections**: Maps and sets with more than 16 entries lazily build arena-owned hash indexes for lookups and equality, preserving iteration order. Small collections, collections with external keys or elements (including nested ones), and allocation failures use linear scans. The decoded-string convenience lookup `edn_map_get_string_key()` also uses a linear scan.
 
