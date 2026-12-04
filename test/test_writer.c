@@ -1700,9 +1700,64 @@ TEST(emit_string_simple) {
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_string(em, "hi", 2), 0); }, "\"hi\"");
 }
 
-TEST(emit_string_with_escapes) {
-    /* Caller pre-encoded the EDN escapes into bytes. */
-    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_string(em, "a\\nb", 4), 0); }, "\"a\\nb\"");
+TEST(emit_string_escapes_quote) {
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_string(em, "a\"b", 3), 0); }, "\"a\\\"b\"");
+}
+
+TEST(emit_string_escapes_backslash) {
+    /* The input is the string's content, not EDN source: a backslash is data. */
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_string(em, "a\\nb", 4), 0); }, "\"a\\\\nb\"");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_string(em, "a\\", 2), 0); }, "\"a\\\\\"");
+}
+
+TEST(emit_string_passes_other_bytes_through) {
+    /* Only '"' and '\' are escaped; newlines and tabs are valid as they are. */
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_string(em, "a\n\tb", 4), 0); }, "\"a\n\tb\"");
+}
+
+TEST(emit_string_escapes_with_escape_unicode) {
+    edn_write_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.escape_unicode = true;
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, &opts);
+    assert(em != NULL);
+    /* é " \ 日 */
+    assert_int_eq(edn_emit_string(em, "\xC3\xA9\"\\\xE6\x97\xA5", (size_t) -1), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    assert_str_eq(c.buf, "\"\\u00E9\\\"\\\\\\u65E5\"");
+    edn_emitter_destroy(em);
+}
+
+TEST(emit_string_round_trips_through_reader) {
+    const char* texts[] = {"",
+                           "\"",
+                           "\\",
+                           "\\\\",
+                           "\\\"",
+                           "a\"b\\c",
+                           "ends with \\",
+                           "\"quoted\"",
+                           "\\n is not a newline",
+                           "line\nbreak\ttab",
+                           "caf\xC3\xA9 \"x\" \\ \xF0\x9F\x98\x80"};
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        emit_capture_t c = {{0}, 0};
+        edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+        assert(em != NULL);
+        assert_int_eq(edn_emit_string(em, texts[i], (size_t) -1), 0);
+        assert_int_eq(edn_emitter_finish(em), 0);
+        edn_emitter_destroy(em);
+
+        edn_result_t r = edn_read(c.buf, c.len);
+        assert_int_eq(r.error, EDN_OK);
+        size_t len = 0;
+        const char* read_back = edn_string_get(r.value, &len);
+        assert(read_back != NULL);
+        assert_uint_eq(len, strlen(texts[i]));
+        assert_str_eq(read_back, texts[i]);
+        edn_free(r.value);
+    }
 }
 
 TEST(emit_string_len_sentinel) {
@@ -1733,6 +1788,80 @@ TEST(emit_symbol_simple) {
 
 TEST(emit_symbol_ns) {
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns", "foo"), 0); }, "ns/foo");
+}
+
+/* "/" is a legal name on its own, as in the reader: /, ns//, :ns//, #ns// */
+
+TEST(emit_symbol_lone_slash) {
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol(em, "/"), 0); }, "/");
+}
+
+TEST(emit_symbol_ns_slash_name) {
+    EMITTER_OUTPUT_EQ(
+        { assert_int_eq(edn_emit_symbol_ns(em, "clojure.core", "/"), 0); }, "clojure.core//");
+}
+
+TEST(emit_keyword_ns_slash_name) {
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_keyword_ns(em, "ns", "/"), 0); }, ":ns//");
+}
+
+TEST(emit_tag_ns_slash_name) {
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_tag(em, "ns//"), 0);
+            assert_int_eq(edn_emit_int(em, 1), 0);
+        },
+        "#ns// 1");
+}
+
+TEST(emit_slash_names_round_trip_through_reader) {
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+    assert(em != NULL);
+    assert_int_eq(edn_emit_begin_vector(em), 0);
+    assert_int_eq(edn_emit_symbol(em, "/"), 0);
+    assert_int_eq(edn_emit_symbol_ns(em, "clojure.core", "/"), 0);
+    assert_int_eq(edn_emit_keyword_ns(em, "ns", "/"), 0);
+    assert_int_eq(edn_emit_tag(em, "ns//"), 0);
+    assert_int_eq(edn_emit_int(em, 1), 0);
+    assert_int_eq(edn_emit_end_vector(em), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    edn_emitter_destroy(em);
+    assert_str_eq(c.buf, "[/ clojure.core// :ns// #ns// 1]");
+
+    edn_result_t r = edn_read(c.buf, c.len);
+    assert_int_eq(r.error, EDN_OK);
+    assert_uint_eq(edn_vector_count(r.value), 4);
+    const char* ns = NULL;
+    const char* name = NULL;
+    size_t ns_len = 0;
+    size_t name_len = 0;
+    assert(edn_symbol_get(edn_vector_get(r.value, 0), &ns, &ns_len, &name, &name_len));
+    assert(ns == NULL && name_len == 1 && name[0] == '/');
+    assert(edn_symbol_get(edn_vector_get(r.value, 1), &ns, &ns_len, &name, &name_len));
+    assert(ns_len == 12 && name_len == 1 && name[0] == '/');
+    assert(edn_keyword_get(edn_vector_get(r.value, 2), &ns, &ns_len, &name, &name_len));
+    assert(ns_len == 2 && name_len == 1 && name[0] == '/');
+    assert_int_eq(edn_type(edn_vector_get(r.value, 3)), EDN_TYPE_TAGGED);
+    edn_free(r.value);
+}
+
+TEST(emit_slash_in_other_positions_fails) {
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+    assert(em != NULL);
+    /* The reader rejects ":/". */
+    assert_int_eq(edn_emit_keyword(em, "/"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* A namespace cannot be "/". */
+    assert_int_eq(edn_emit_symbol_ns(em, "/", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_keyword_ns(em, "/", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* Only a lone slash is a name. */
+    assert_int_eq(edn_emit_symbol(em, "a/b"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol(em, "//"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "ns", "//"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* A tag starts with an alphabetic character. */
+    assert_int_eq(edn_emit_tag(em, "/"), -EDN_ERROR_INVALID_ARGUMENT);
+    edn_emitter_destroy(em);
 }
 
 TEST(emit_keyword_invalid_fails) {
@@ -2084,13 +2213,76 @@ TEST(emit_tag_invalid_namespace_fails) {
     edn_emitter_destroy(em);
 }
 
-TEST(emit_tag_twice_fails) {
+TEST(emit_tag_twice_nests) {
+    /* A tagged literal whose value is another tagged literal. */
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_tag(em, "foo"), 0);
+            assert_int_eq(edn_emit_tag(em, "bar"), 0);
+            assert_int_eq(edn_emit_int(em, 42), 0);
+        },
+        "#foo #bar 42");
+}
+
+TEST(emit_tag_nested_before_collection) {
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_tag(em, "a"), 0);
+            assert_int_eq(edn_emit_tag(em, "b"), 0);
+            assert_int_eq(edn_emit_tag(em, "c"), 0);
+            assert_int_eq(edn_emit_begin_vector(em), 0);
+            assert_int_eq(edn_emit_int(em, 1), 0);
+            assert_int_eq(edn_emit_end_vector(em), 0);
+        },
+        "#a #b #c [1]");
+}
+
+TEST(emit_tag_nested_inside_collection) {
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_begin_vector(em), 0);
+            assert_int_eq(edn_emit_tag(em, "a"), 0);
+            assert_int_eq(edn_emit_tag(em, "b"), 0);
+            assert_int_eq(edn_emit_int(em, 1), 0);
+            assert_int_eq(edn_emit_int(em, 2), 0);
+            assert_int_eq(edn_emit_end_vector(em), 0);
+        },
+        "[#a #b 1 2]");
+}
+
+TEST(emit_tag_nested_round_trips_through_reader) {
     emit_capture_t c = {{0}, 0};
     edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
     assert(em != NULL);
     assert_int_eq(edn_emit_tag(em, "foo"), 0);
-    int rc = edn_emit_tag(em, "bar");
-    assert_int_eq(rc, -EDN_ERROR_INVALID_STATE);
+    assert_int_eq(edn_emit_tag(em, "bar"), 0);
+    assert_int_eq(edn_emit_int(em, 42), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    edn_emitter_destroy(em);
+
+    edn_result_t r = edn_read(c.buf, c.len);
+    assert_int_eq(r.error, EDN_OK);
+    const char* tag = NULL;
+    size_t tag_len = 0;
+    edn_value_t* inner = NULL;
+    assert(edn_tagged_get(r.value, &tag, &tag_len, &inner));
+    assert(tag_len == 3 && memcmp(tag, "foo", 3) == 0);
+    edn_value_t* number = NULL;
+    assert(edn_tagged_get(inner, &tag, &tag_len, &number));
+    assert(tag_len == 3 && memcmp(tag, "bar", 3) == 0);
+    int64_t n = 0;
+    assert(edn_int64_get(number, &n));
+    assert_int_eq(n, 42);
+    edn_free(r.value);
+}
+
+TEST(emit_tag_nested_then_finish_fails) {
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+    assert(em != NULL);
+    assert_int_eq(edn_emit_tag(em, "foo"), 0);
+    assert_int_eq(edn_emit_tag(em, "bar"), 0);
+    assert_int_eq(edn_emitter_finish(em), -EDN_ERROR_INVALID_STATE);
     edn_emitter_destroy(em);
 }
 
@@ -2624,13 +2816,23 @@ int main(void) {
     RUN_TEST(emit_double_simple);
     RUN_TEST(emit_double_special);
     RUN_TEST(emit_string_simple);
-    RUN_TEST(emit_string_with_escapes);
+    RUN_TEST(emit_string_escapes_quote);
+    RUN_TEST(emit_string_escapes_backslash);
+    RUN_TEST(emit_string_passes_other_bytes_through);
+    RUN_TEST(emit_string_escapes_with_escape_unicode);
+    RUN_TEST(emit_string_round_trips_through_reader);
     RUN_TEST(emit_string_len_sentinel);
     RUN_TEST(emit_string_invalid_utf8_fails);
     RUN_TEST(emit_keyword_simple);
     RUN_TEST(emit_keyword_ns);
     RUN_TEST(emit_symbol_simple);
     RUN_TEST(emit_symbol_ns);
+    RUN_TEST(emit_symbol_lone_slash);
+    RUN_TEST(emit_symbol_ns_slash_name);
+    RUN_TEST(emit_keyword_ns_slash_name);
+    RUN_TEST(emit_tag_ns_slash_name);
+    RUN_TEST(emit_slash_names_round_trip_through_reader);
+    RUN_TEST(emit_slash_in_other_positions_fails);
     RUN_TEST(emit_keyword_invalid_fails);
     RUN_TEST(emit_symbol_invalid_fails);
     RUN_TEST(emit_character_ascii);
@@ -2666,7 +2868,11 @@ int main(void) {
     RUN_TEST(emit_tag_invalid_identifier_fails);
     RUN_TEST(emit_tag_namespaced);
     RUN_TEST(emit_tag_invalid_namespace_fails);
-    RUN_TEST(emit_tag_twice_fails);
+    RUN_TEST(emit_tag_twice_nests);
+    RUN_TEST(emit_tag_nested_before_collection);
+    RUN_TEST(emit_tag_nested_inside_collection);
+    RUN_TEST(emit_tag_nested_round_trips_through_reader);
+    RUN_TEST(emit_tag_nested_then_finish_fails);
     RUN_TEST(emit_tag_then_finish_fails);
     RUN_TEST(emit_tag_with_indent);
 
