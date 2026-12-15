@@ -1,0 +1,281 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn" "5" "2026-12-14" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn \- EDN syntax as read by the edn.c library
+.SH Description
+.sp
+This page describes the text accepted by \fBedn_read()\fP, see
+\fBedn_read\fP(3). It covers EDN (Extensible Data Notation) and the syntax
+added by the two optional feature sets of the library. A construct marked
+\fIClojure extension\fP or \fIexperimental extension\fP is only accepted by a
+library built with that feature set, see \fBedn\fP(3); other builds report
+an error for it unless noted otherwise.
+.sp
+Input is a sequence of bytes. It is expected to be UTF\-8, but this is not
+verified.
+.SH Whitespace and comments
+.sp
+Space, tab, line feed, vertical tab, form feed, carriage return, the control
+characters U+001C to U+001F and the comma separate values and are otherwise
+ignored. Commas may be used freely: \fB[1, 2, 3]\fP is the same as \fB[1 2 3]\fP\&.
+.sp
+A \fB;\fP starts a comment that extends to the next line feed or to the end
+of the input.
+.sp
+\fB#_\fP discards the value that follows it. The discarded value must still
+be well formed. Several \fB#_\fP in a row discard that many values, so
+\fB[1 #_ #_ 2 3 4]\fP is \fB[1 4]\fP\&.
+.SH Nil and booleans
+.sp
+\fBnil\fP, \fBtrue\fP and \fBfalse\fP, in lower case exactly.
+.SH Numbers
+.sp
+A token that starts with a digit, or with \fB+\fP or \fB\-\fP followed by a
+digit, is a number.
+.SS Integers
+.sp
+Decimal digits with an optional sign: \fB42\fP, \fB\-7\fP, \fB+5\fP\&. Leading zeros
+are not allowed. An integer that fits in a signed 64\-bit integer has the
+type \fBEDN_TYPE_INT\fP; a larger one becomes an \fBEDN_TYPE_BIGINT\fP\&. The
+suffix \fBN\fP, as in \fB42N\fP, always produces an \fBEDN_TYPE_BIGINT\fP\&.
+.sp
+\fIClojure extension:\fP integers can also be written in other bases, with an
+optional sign and an optional \fBN\fP suffix for hexadecimal and octal:
+.INDENT 0.0
+.TP
+.B \fB0x2A\fP, \fB0X2a\fP
+Hexadecimal.
+.TP
+.B \fB0777\fP
+Octal: a leading zero followed by octal digits.
+.TP
+.B \fB2r1010\fP, \fB36rZZ\fP
+Any base from 2 to 36, written in decimal before an \fBr\fP or \fBR\fP\&.
+Letters stand for the digits from 10 and may be in either case.
+.UNINDENT
+.SS Floats
+.sp
+A number with a fraction, an exponent or both is an \fBEDN_TYPE_FLOAT\fP:
+\fB1.5\fP, \fB1e10\fP, \fB2.5E\-3\fP\&. A digit is required before the decimal point
+but not after it, so \fB1.\fP is a float while \fB\&.5\fP is a symbol. A number
+too large for a \fBdouble\fP reads as infinity.
+.sp
+\fB##Inf\fP, \fB##\-Inf\fP and \fB##NaN\fP are positive infinity, negative
+infinity and not\-a\-number.
+.SS Big decimals
+.sp
+A decimal integer or float with the suffix \fBM\fP is an \fBEDN_TYPE_BIGDEC\fP:
+\fB1.50M\fP, \fB42M\fP, \fB1e3M\fP\&. Its text is kept as written.
+.SS Ratios
+.sp
+\fIClojure extension:\fP two decimal integers separated by \fB/\fP form a ratio:
+\fB22/7\fP, \fB\-3/4\fP\&. Only the numerator may have a sign, the denominator
+must not be zero or have leading zeros, and no suffix is allowed. Ratios
+are reduced to lowest terms, and a ratio that reduces to a whole number is
+read as an integer: \fB3/6\fP is \fB1/2\fP and \fB4/2\fP is \fB2\fP\&. If the
+numerator or the denominator does not fit in a signed 64\-bit integer the
+result is an \fBEDN_TYPE_BIGRATIO\fP, which is not reduced.
+.SS Underscores
+.sp
+\fIExperimental extension:\fP underscores may be placed between the digits of a
+number to group them: \fB1_000_000\fP, \fB3.141_592\fP, \fB0xDEAD_BEEF\fP\&. An
+underscore must not come directly before or after a decimal point, nor
+before an exponent or a suffix, and a number cannot start with one.
+.SH Strings
+.sp
+A string is enclosed in double quotes and may span several lines. These
+escape sequences are recognized:
+.INDENT 0.0
+.TP
+.B \fB\e\(dq\fP, \fB\e\e\fP
+A double quote and a backslash.
+.TP
+.B \fB\en\fP, \fB\et\fP, \fB\er\fP
+Line feed, tab and carriage return.
+.TP
+.B \fB\eb\fP, \fB\ef\fP
+\fIClojure extension:\fP backspace and form feed.
+.TP
+.B \fB\euXXXX\fP
+\fIClojure extension:\fP the character with the given four hexadecimal
+digits. Surrogates are not allowed.
+.TP
+.B \fB\e0\fP to \fB\e377\fP
+\fIClojure extension:\fP the byte with the given octal value, written with
+one to three octal digits.
+.UNINDENT
+.sp
+Any other character after a backslash is an error.
+.SS Text blocks
+.sp
+\fIExperimental extension:\fP a text block starts with \fB\(dq\(dq\(dq\fP directly
+followed by a line feed and ends at the next \fB\(dq\(dq\(dq\fP\&. It produces an
+ordinary string:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+\(dq\(dq\(dq
+    SELECT *
+      FROM users
+    \(dq\(dq\(dq
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+The contents start on the line after the opening delimiter. The indentation
+shared by all non\-blank lines, including the line of the closing delimiter
+when it stands on a line of its own, is removed from every line, and so is
+whitespace at the end of each line. The example is a string of two lines,
+\fBSELECT *\fP and \fBFROM users\fP, the second one indented by two spaces and
+each ended by a line feed. If the closing delimiter directly follows the
+last line of text, the string does not end with a line feed.
+.sp
+Backslashes have no special meaning in a text block, with one exception:
+\fB\e\(dq\(dq\(dq\fP stands for three double quotes.
+.sp
+Without the experimental extension the same input reads as the empty string
+\fB\(dq\(dq\fP followed by further input.
+.SH Characters
+.sp
+A character literal is a backslash followed by a single ASCII character,
+by a name, or by a code:
+.INDENT 0.0
+.TP
+.B \fB\ea\fP, \fB\e(\fP, \fB\e\e\fP
+The character itself. Only a single byte is accepted here; a character
+outside ASCII must be written as \fB\euXXXX\fP\&.
+.TP
+.B \fB\enewline\fP, \fB\ereturn\fP, \fB\espace\fP, \fB\etab\fP
+The named characters.
+.TP
+.B \fB\ebackspace\fP, \fB\eformfeed\fP
+\fIClojure extension.\fP
+.TP
+.B \fB\euXXXX\fP
+The code point with the given four hexadecimal digits. Surrogates are
+not allowed. \fIExperimental extension:\fP up to six digits may be given,
+for code points up to U+10FFFF.
+.TP
+.B \fB\eoNNN\fP
+\fIClojure extension:\fP the code point with the given octal value, from
+\fB\eo0\fP to \fB\eo377\fP\&.
+.UNINDENT
+.SH Symbols
+.sp
+A symbol is a sequence of characters that is not a number, \fBnil\fP,
+\fBtrue\fP or \fBfalse\fP, such as \fBfoo\fP, \fBmy\-var\fP, \fB+\fP or \fB<=\fP\&.
+.sp
+A symbol may contain any character except whitespace and commas, the
+delimiters \fB\(dq ( ) [ ] { } ; \e\fP and the characters \fB@ \(ga ~\fP\&. It may not
+contain \fB::\fP\&. Bytes outside ASCII are accepted, so symbols may
+use any Unicode letters. Without the Clojure extension \fB^\fP is an ordinary
+symbol character.
+.sp
+A \fB/\fP separates a namespace from a name, as in \fBclojure.core/map\fP\&. Only
+the first \fB/\fP separates, neither part may be empty, and \fB/\fP on its own
+is a symbol. \fBns//\fP is the symbol \fB/\fP in the namespace \fBns\fP\&.
+.SH Keywords
+.sp
+A keyword is a \fB:\fP followed by a name that follows the rules for
+symbols, optionally with a namespace: \fB:name\fP, \fB:db/id\fP\&. \fB::name\fP and
+a \fB:\fP on its own are errors.
+.SH Collections
+.INDENT 0.0
+.TP
+.B \fB(1 2 3)\fP
+A list.
+.TP
+.B \fB[1 2 3]\fP
+A vector.
+.TP
+.B \fB{:a 1 :b 2}\fP
+A map, written as alternating keys and values. An odd number of forms
+is an error, and so are two equal keys.
+.TP
+.B \fB#{1 2 3}\fP
+A set. Two equal elements are an error.
+.UNINDENT
+.sp
+Elements may be values of any type, including collections. When values are
+considered equal is described in \fBedn_vector_get\fP(3).
+.SH Tagged literals
+.sp
+A \fB#\fP directly followed by a symbol that starts with a letter is a tag,
+and applies to the value after it: \fB#inst \(dq2024\-01\-01\(dq\fP,
+\fB#myapp/point [1 2]\fP\&. The tag may have a namespace. Whitespace is allowed
+between the tag and the value but not between the \fB#\fP and the tag.
+.SH Namespaced maps
+.sp
+\fIClojure extension:\fP \fB#:ns{...}\fP is a map in which keys without a
+namespace are given the namespace \fBns\fP\&. This applies to keys that are
+keywords or symbols; other keys, and keys that already have a namespace,
+are left alone. A key in the namespace \fB_\fP loses its namespace instead.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#:person{:name \(dqAda\(dq :_/id 7 :job/title \(dqanalyst\(dq}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+is the same as
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+{:person/name \(dqAda\(dq :id 7 :job/title \(dqanalyst\(dq}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+The result is an ordinary map; only the keys of that map itself are
+changed, not those of maps inside it.
+.SH Metadata
+.sp
+\fIClojure extension:\fP \fB^\fP followed by a map, keyword, symbol, string or
+vector attaches metadata to the value after it, which must be a
+collection, a tagged literal or a symbol: \fB^:private x\fP,
+\fB^{:doc \(dqorigin\(dq} [0 0]\fP\&. See \fBedn_value_meta\fP(3).
+.SH Token boundaries
+.sp
+A number, a character literal and \fB##Inf\fP, \fB##\-Inf\fP and \fB##NaN\fP must
+be followed by whitespace, a delimiter or the end of the input. \fB12abc\fP
+and \fB\eab\fP are errors, not two values.
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_read\fP(3), \fBedn_type\fP(3)
+.sp
+The EDN specification: \%<https://\:github\:.com/\:edn-format/\:edn>
+.\" End of generated man page.

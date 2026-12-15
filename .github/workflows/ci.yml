@@ -297,3 +297,28 @@ jobs:
     - name: Check formatting
       run: |
         make format-check
+
+  man-check:
+    name: Check man pages are up to date
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+    - name: Install Docutils
+      run: |
+        python3 -m venv "$RUNNER_TEMP/docutils"
+        "$RUNNER_TEMP/docutils/bin/pip" install docutils==0.23.1
+
+    - name: Regenerate man pages
+      run: make man RST2MAN="$RUNNER_TEMP/docutils/bin/rst2man"
+
+    - name: Compare with committed man pages
+      run: |
+        if [ -n "$(git status --porcelain -- man)" ]; then
+          git status --short -- man
+          git diff -- man
+          echo "::error::Man pages are out of date. Run 'make man' and commit the result."
+          exit 1
+        fi

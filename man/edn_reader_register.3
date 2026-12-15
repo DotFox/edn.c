@@ -1,0 +1,247 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_reader_register" "3" "2026-12-14" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_reader_register \- tagged literals and custom readers for EDN
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+bool edn_tagged_get(const edn_value_t *value, const char **tag,
+                    size_t *tag_length, edn_value_t **tagged_value);
+
+typedef edn_value_t *(*edn_reader_fn)(edn_value_t *value,
+                                      edn_arena_t *arena,
+                                      const char **error_message);
+
+edn_reader_registry_t *edn_reader_registry_create(void);
+void edn_reader_registry_destroy(edn_reader_registry_t *registry);
+bool edn_reader_register(edn_reader_registry_t *registry,
+                         const char *tag, edn_reader_fn reader);
+void edn_reader_unregister(edn_reader_registry_t *registry,
+                           const char *tag);
+edn_reader_fn edn_reader_lookup(const edn_reader_registry_t *registry,
+                                const char *tag);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+A tagged literal is a tag followed by a value, for example
+\fB#inst \(dq2024\-01\-01\(dq\fP\&. By default the reader returns it as a value of type
+\fBEDN_TYPE_TAGGED\fP\&. No tag has a built\-in meaning: \fB#inst\fP and \fB#uuid\fP
+are returned like any other. A program can register reader functions that
+replace tagged literals with other values while the input is parsed.
+.SS edn_tagged_get()
+.sp
+Stores the tag of an \fBEDN_TYPE_TAGGED\fP value in \fB*tag\fP, its length in
+\fB*tag_length\fP and the tagged value in \fB*tagged_value\fP\&. \fBtag\fP and
+\fBtagged_value\fP are required; \fBtag_length\fP may be \fBNULL\fP, but the tag
+cannot be used safely without it.
+.sp
+The tag does not include the \fB#\fP\&. It is \fBnot\fP NUL\-terminated: it points
+into the input buffer that was given to the reader, so that buffer must
+still be valid, and the tag is followed there by the rest of the input.
+.SS Registry
+.sp
+A registry maps tags to reader functions.
+.INDENT 0.0
+.TP
+.B \fBedn_reader_registry_create()\fP
+Returns a new, empty registry.
+.TP
+.B \fBedn_reader_registry_destroy()\fP
+Frees a registry. \fBregistry\fP may be \fBNULL\fP\&.
+.TP
+.B \fBedn_reader_register()\fP
+Registers \fBreader\fP for \fBtag\fP, replacing any reader registered for
+that tag. \fBtag\fP is given without the \fB#\fP, for example \fB\(dqinst\(dq\fP or
+\fB\(dqmyapp/point\(dq\fP\&. It is copied.
+.TP
+.B \fBedn_reader_unregister()\fP
+Removes the reader for \fBtag\fP, if there is one.
+.TP
+.B \fBedn_reader_lookup()\fP
+Returns the reader registered for \fBtag\fP\&.
+.UNINDENT
+.sp
+A registry takes effect when it is passed to \fBedn_read_with_options()\fP in
+the \fBreader_registry\fP field of the parse options, see \fBedn_read\fP(3).
+It can be used for any number of parses and may be destroyed while values
+read with it are still in use.
+.SS Reader functions
+.sp
+The reader calls a reader function once the value after the tag has been
+parsed. For nested tagged literals the innermost one is handled first.
+.INDENT 0.0
+.TP
+.B \fBvalue\fP
+The parsed value that follows the tag.
+.TP
+.B \fBarena\fP
+The allocator of the value tree being built, for use with
+\fBedn_external_create\fP(3) and \fBedn_arena_alloc()\fP\&.
+.TP
+.B \fBerror_message\fP
+Points to a \fBNULL\fP pointer. To fail, the function stores a message in
+it and returns \fBNULL\fP\&.
+.UNINDENT
+.sp
+On success the function returns the value that replaces the tagged literal.
+It must belong to the tree being built. That leaves three possibilities:
+\fBvalue\fP itself, a value contained in it, or a new external value made with
+\fBedn_external_create()\fP\&. There are no public functions to create values
+of other types.
+.sp
+On failure the function returns \fBNULL\fP\&. The parse then fails with
+\fBEDN_ERROR_INVALID_SYNTAX\fP, the error range covers the tagged literal and
+\fBerror_message\fP in the result is the message the function stored, or
+\fBReader function failed\fP if it stored none. The message must have static
+storage duration; it must not be allocated from \fBarena\fP, which is freed
+when the parse fails.
+.sp
+Reader functions are not called for tagged literals inside a form that is
+discarded with \fB#_\fP\&.
+.sp
+\fBedn_source_position()\fP reports the range of the whole tagged literal for
+a value returned by a reader function.
+.SS Tags without a reader
+.sp
+The \fBdefault_reader_mode\fP field of the parse options selects what happens
+to a tagged literal whose tag has no reader, including when there is no
+registry:
+.INDENT 0.0
+.TP
+.B \fBEDN_DEFAULT_READER_PASSTHROUGH\fP
+Return an \fBEDN_TYPE_TAGGED\fP value. This is the default.
+.TP
+.B \fBEDN_DEFAULT_READER_UNWRAP\fP
+Return the tagged value and drop the tag.
+.TP
+.B \fBEDN_DEFAULT_READER_ERROR\fP
+Fail with \fBEDN_ERROR_UNKNOWN_TAG\fP\&.
+.UNINDENT
+.sp
+The mode does not apply inside discarded forms.
+.SH Return value
+.sp
+\fBedn_tagged_get()\fP returns \fBtrue\fP on success. It returns \fBfalse\fP and
+stores nothing if \fBvalue\fP is \fBNULL\fP or not a tagged literal, or if
+\fBtag\fP or \fBtagged_value\fP is \fBNULL\fP\&.
+.sp
+\fBedn_reader_registry_create()\fP returns the registry, or \fBNULL\fP if memory
+cannot be allocated.
+.sp
+\fBedn_reader_register()\fP returns \fBtrue\fP on success. It returns \fBfalse\fP
+if an argument is \fBNULL\fP or memory cannot be allocated.
+.sp
+\fBedn_reader_lookup()\fP returns the reader function, or \fBNULL\fP if none is
+registered for \fBtag\fP or an argument is \fBNULL\fP\&.
+.SH Notes
+.sp
+A registry has no locking. Threads may parse with the same registry at the
+same time, but it must not be modified while a parse is using it.
+.SH Examples
+.sp
+A reader that validates \fB#uuid\fP literals and replaces them with their
+string, while every other tag is rejected:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+static edn_value_t *uuid_reader(edn_value_t *value, edn_arena_t *arena,
+                                const char **error_message)
+{
+    size_t len;
+    (void) arena;
+    if (edn_string_get(value, &len) == NULL || len != 36) {
+        *error_message = \(dq#uuid requires a 36\-character string\(dq;
+        return NULL;
+    }
+    return value;
+}
+
+static void try_read(const char *input, const edn_parse_options_t *opts)
+{
+    edn_result_t r = edn_read_with_options(input, 0, opts);
+    if (r.error != EDN_OK) {
+        printf(\(dqerror %d: %s\en\(dq, (int) r.error, r.error_message);
+        return;
+    }
+    printf(\(dqok: %s\en\(dq, edn_string_get(r.value, NULL));
+    edn_free(r.value);
+}
+
+int main(void)
+{
+    edn_reader_registry_t *registry = edn_reader_registry_create();
+    if (registry == NULL ||
+        !edn_reader_register(registry, \(dquuid\(dq, uuid_reader))
+        return 1;
+
+    edn_parse_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.reader_registry = registry;
+    opts.default_reader_mode = EDN_DEFAULT_READER_ERROR;
+
+    try_read(\(dq#uuid \e\(dqf81d4fae\-7dec\-11d0\-a765\-00a0c91e6bf6\e\(dq\(dq, &opts);
+    try_read(\(dq#uuid \e\(dqnot\-a\-uuid\e\(dq\(dq, &opts);
+    try_read(\(dq#inst \e\(dq2024\-01\-01\e\(dq\(dq, &opts);
+
+    edn_reader_registry_destroy(registry);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+ok: f81d4fae\-7dec\-11d0\-a765\-00a0c91e6bf6
+error 1: #uuid requires a 36\-character string
+error 10: No reader registered for tag
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_read\fP(3), \fBedn_external_create\fP(3), \fBedn\fP(5)
+.\" End of generated man page.

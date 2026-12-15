@@ -293,11 +293,42 @@ clean:
 	$(Q)rm -rf profile_*.trace
 	$(Q)rm -f .build-flags
 
+# Man pages
+# The sources are man/*.rst.
+# Run 'make man' after editing a source and commit both files.
+RST2MAN ?= rst2man
+RST2MAN_FLAGS ?= --strict --syntax-highlight=none
+# man/<name>.<section>.rst generates man/<name>.<section>
+MAN_SRCS  = $(wildcard man/*.[0-9].rst)
+MAN_PAGES = $(MAN_SRCS:.rst=)
+
+# - drops the Docutils version comment;
+# - turns hyphenation off;
+MAN_FIXUP = /^\.\\" by the Docutils .* manpage writer\.$$/ { next } \
+            { print } \
+            /^\.TH / { print ".nr HY 0"; print ".nh" }
+
+.PHONY: man
+man:
+	@command -v $(RST2MAN) >/dev/null 2>&1 || { \
+		echo "Error: '$(RST2MAN)' not found. Install Docutils to regenerate man pages."; \
+		exit 1; \
+	}
+	$(Q)for src in $(MAN_SRCS); do \
+		page=$${src%.rst}; \
+		echo "  MAN     $$page"; \
+		$(RST2MAN) $(RST2MAN_FLAGS) $$src $$page.tmp \
+			&& awk '$(MAN_FIXUP)' $$page.tmp > $$page \
+			&& rm -f $$page.tmp \
+			|| { rm -f $$page.tmp; exit 1; }; \
+	done
+
 # Installation
 PREFIX       ?= /usr/local
 LIBDIR       ?= $(PREFIX)/lib
 INCLUDEDIR   ?= $(PREFIX)/include
 PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
+MANDIR       ?= $(PREFIX)/share/man
 INSTALL      ?= install
 VERSION      ?= 0.1.0
 
@@ -309,6 +340,10 @@ install: $(LIB) $(SHARED_LIB)
 	$(INSTALL) -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(INCLUDEDIR) $(DESTDIR)$(PKGCONFIGDIR)
 	$(INSTALL) -m 644 $(LIB) $(DESTDIR)$(LIBDIR)/
 	$(INSTALL) -m 755 $(SHARED_LIB) $(DESTDIR)$(LIBDIR)/
+	for page in $(MAN_PAGES); do \
+		dir=$(DESTDIR)$(MANDIR)/man$${page##*.}; \
+		$(INSTALL) -d $$dir && $(INSTALL) -m 644 $$page $$dir/ || exit 1; \
+	done
 	$(FIX_INSTALL_NAME)
 	awk -v defs="$(FEATURE_MACROS)" '{ print } /^#define EDN_H$$/ { \
 		n = split(defs, d, " "); \
@@ -324,7 +359,8 @@ install: $(LIB) $(SHARED_LIB)
 .PHONY: uninstall
 uninstall:
 	rm -f $(DESTDIR)$(LIBDIR)/$(LIB) $(DESTDIR)$(LIBDIR)/$(SHARED_LIB) \
-		  $(DESTDIR)$(INCLUDEDIR)/edn.h $(DESTDIR)$(PKGCONFIGDIR)/edn.pc
+		  $(DESTDIR)$(INCLUDEDIR)/edn.h $(DESTDIR)$(PKGCONFIGDIR)/edn.pc \
+		  $(foreach page,$(MAN_PAGES),$(DESTDIR)$(MANDIR)/man$(subst .,,$(suffix $(page)))/$(notdir $(page)))
 
 # Print configuration
 .PHONY: info
@@ -404,7 +440,7 @@ help:
 	@echo "  make shared           - Build shared library ($(SHARED_LIB)) for FFI"
 	@echo "  make test             - Build and run all tests"
 	@echo "  make check            - Alias for 'make test'"
-	@echo "  make install          - Install lib, header, edn.pc (PREFIX=/usr/local, DESTDIR=)"
+	@echo "  make install          - Install lib, header, edn.pc, man pages (PREFIX=/usr/local, DESTDIR=)"
 	@echo "  make uninstall        - Remove installed files"
 	@echo "  make cli              - Build CLI tool (examples/edn_cli)"
 	@echo "  make tui              - Build TUI viewer (examples/edn_tui)"
@@ -424,6 +460,7 @@ help:
 	@echo "Development tools:"
 	@echo "  make format           - Format all C files with clang-format"
 	@echo "  make format-check     - Check formatting without modifying files"
+	@echo "  make man              - Regenerate man pages from man/*.rst (requires rst2man)"
 	@echo "  make compile-commands - Generate compile_commands.json + .clangd for LSP"
 	@echo "  make clangd           - Regenerate .clangd configuration only"
 	@echo "  make clean            - Remove all build artifacts"

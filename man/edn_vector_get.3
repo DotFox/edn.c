@@ -1,0 +1,245 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_vector_get" "3" "2026-12-15" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_vector_get \- access EDN lists, vectors, sets and maps
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+size_t edn_list_count(const edn_value_t *value);
+edn_value_t *edn_list_get(const edn_value_t *value, size_t index);
+
+size_t edn_vector_count(const edn_value_t *value);
+edn_value_t *edn_vector_get(const edn_value_t *value, size_t index);
+
+size_t edn_set_count(const edn_value_t *value);
+edn_value_t *edn_set_get(const edn_value_t *value, size_t index);
+bool edn_set_contains(const edn_value_t *value,
+                      const edn_value_t *element);
+
+size_t edn_map_count(const edn_value_t *value);
+edn_value_t *edn_map_get_key(const edn_value_t *value, size_t index);
+edn_value_t *edn_map_get_value(const edn_value_t *value, size_t index);
+edn_value_t *edn_map_lookup(const edn_value_t *value,
+                            const edn_value_t *key);
+bool edn_map_contains_key(const edn_value_t *value,
+                          const edn_value_t *key);
+
+edn_value_t *edn_map_get_keyword(const edn_value_t *map,
+                                 const char *keyword);
+edn_value_t *edn_map_get_namespaced_keyword(const edn_value_t *map,
+                                            const char *ns,
+                                            const char *name);
+edn_value_t *edn_map_get_string_key(const edn_value_t *map,
+                                    const char *key);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+Each function works on one collection type only. Called with a value of
+another type, for example \fBedn_vector_count()\fP with a list, it behaves as
+if the collection were empty.
+.sp
+The returned values belong to the tree of the collection. They stay valid
+until the tree is freed and must not be passed to \fBedn_free()\fP\&.
+.SS Counting and indexing
+.sp
+\fBedn_list_count()\fP, \fBedn_vector_count()\fP, \fBedn_set_count()\fP and
+\fBedn_map_count()\fP return the number of elements. For a map this is the
+number of key and value pairs.
+.sp
+\fBedn_list_get()\fP, \fBedn_vector_get()\fP and \fBedn_set_get()\fP return the
+element at \fBindex\fP, counting from 0. \fBedn_map_get_key()\fP and
+\fBedn_map_get_value()\fP return the key and the value of the pair at
+\fBindex\fP\&. All of them take constant time, including for lists.
+.sp
+Sets and maps are unordered collections, and the index only serves to
+iterate over them. Elements are stored in the order in which they were read.
+.SS Lookup
+.sp
+\fBedn_set_contains()\fP tells whether a set has an element equal to
+\fBelement\fP\&. \fBedn_map_lookup()\fP returns the value stored under a key equal
+to \fBkey\fP, and \fBedn_map_contains_key()\fP tells whether there is one. The
+element or key may come from any value tree, for example from a separate
+call to \fBedn_read()\fP\&.
+.sp
+Three functions look up common kinds of map keys without a key value:
+.INDENT 0.0
+.TP
+.B \fBedn_map_get_keyword()\fP
+Looks up the keyword without a namespace whose name is \fBkeyword\fP, given
+without the leading \fB:\fP\&. The whole string is the name: a \fB/\fP in it
+does not separate a namespace.
+.TP
+.B \fBedn_map_get_namespaced_keyword()\fP
+Looks up the keyword with namespace \fBns\fP and name \fBname\fP\&. For example,
+\fB\(dqdb\(dq\fP and \fB\(dqid\(dq\fP find \fB:db/id\fP\&.
+.TP
+.B \fBedn_map_get_string_key()\fP
+Looks up the string key whose decoded contents equal \fBkey\fP\&.
+.UNINDENT
+.sp
+Collections with up to 16 elements are searched linearly. For larger ones a
+hash index is built on the first lookup and kept in the tree. Collections
+that contain external values are always searched linearly, and so is
+\fBedn_map_get_string_key()\fP\&.
+.SS Equality
+.sp
+Lookups, and the reader when it checks sets and maps for duplicates, compare
+values as follows:
+.INDENT 0.0
+.IP \(bu 2
+Values of different types are not equal, with one exception: a list and a
+vector are equal if they have equal elements in the same order.
+.IP \(bu 2
+Numbers are equal only if they have the same type: \fB1\fP, \fB1.0\fP and
+\fB1N\fP are three different values.
+.IP \(bu 2
+Floats compare by value, except that \fB##NaN\fP equals \fB##NaN\fP\&. \fB0.0\fP
+equals \fB\-0.0\fP\&.
+.IP \(bu 2
+Big integers and big decimals are compared as text: \fB1.0M\fP and \fB1.00M\fP
+are different.
+.IP \(bu 2
+Strings are compared as they were written in the input, before escape
+sequences are decoded: a string with the escape \fB\et\fP differs from one
+with a literal tab character. A string read from a text block is compared
+by its resulting text. \fBedn_map_get_string_key()\fP and
+\fBedn_string_equals()\fP compare decoded contents instead.
+.IP \(bu 2
+Symbols and keywords are equal if namespace and name are equal.
+.IP \(bu 2
+Sets are equal if they have equal elements, and maps if they have equal
+entries, in any order.
+.IP \(bu 2
+Tagged literals are equal if tag and value are equal.
+.IP \(bu 2
+External values are compared as described in
+\fBedn_external_create\fP(3).
+.IP \(bu 2
+Metadata is ignored.
+.UNINDENT
+.sp
+Values nested more than 100 levels deep are never considered equal.
+.SH Return value
+.sp
+The count functions return the number of elements, or 0 if \fBvalue\fP is
+\fBNULL\fP or of another type.
+.sp
+The functions that return a value return \fBNULL\fP if there is no such
+element: \fBindex\fP is out of range, no key matches, an argument is
+\fBNULL\fP, or the collection is of another type.
+.sp
+\fBedn_set_contains()\fP and \fBedn_map_contains_key()\fP return \fBtrue\fP if a
+matching element or key exists, and \fBfalse\fP otherwise.
+.SH Notes
+.sp
+A \fBNULL\fP return from a lookup means that the key is absent. A key that is
+present with the value \fBnil\fP yields a non\-\fBNULL\fP value of type
+\fBEDN_TYPE_NIL\fP\&. Because \fBedn_type()\fP returns \fBEDN_TYPE_NIL\fP for a
+\fBNULL\fP pointer as well, compare the pointer with \fBNULL\fP to tell the two
+cases apart.
+.SH Examples
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    const char *input =
+        \(dq{:id 7 :tags #{:a :b} :db/pos (1.5 2.5) \e\(dqnote\e\(dq nil}\(dq;
+    edn_result_t r = edn_read(input, 0);
+    if (r.error != EDN_OK)
+        return 1;
+    const edn_value_t *map = r.value;
+
+    for (size_t i = 0; i < edn_map_count(map); i++) {
+        char *key = edn_write(edn_map_get_key(map, i));
+        char *value = edn_write(edn_map_get_value(map, i));
+        if (key != NULL && value != NULL)
+            printf(\(dq%s => %s\en\(dq, key, value);
+        free(key);
+        free(value);
+    }
+
+    edn_result_t b = edn_read(\(dq:b\(dq, 0);
+    const edn_value_t *tags = edn_map_get_keyword(map, \(dqtags\(dq);
+    printf(\(dqtags has :b: %s\en\(dq,
+           edn_set_contains(tags, b.value) ? \(dqyes\(dq : \(dqno\(dq);
+    edn_free(b.value);
+
+    const edn_value_t *pos =
+        edn_map_get_namespaced_keyword(map, \(dqdb\(dq, \(dqpos\(dq);
+    printf(\(dqpos has %zu elements\en\(dq, edn_list_count(pos));
+
+    const edn_value_t *note = edn_map_get_string_key(map, \(dqnote\(dq);
+    const edn_value_t *none = edn_map_get_keyword(map, \(dqnone\(dq);
+    printf(\(dqnote: %s, none: %s\en\(dq,
+           edn_is_nil(note) ? \(dqnil\(dq : \(dqother\(dq,
+           none == NULL ? \(dqabsent\(dq : \(dqpresent\(dq);
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+:id => 7
+:tags => #{:a :b}
+:db/pos => (1.5 2.5)
+\(dqnote\(dq => nil
+tags has :b: yes
+pos has 2 elements
+note: nil, none: absent
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_type\fP(3), \fBedn_string_get\fP(3),
+\fBedn_external_create\fP(3)
+.\" End of generated man page.
