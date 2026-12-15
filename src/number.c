@@ -166,12 +166,8 @@ static inline bool validate_number_delimiter(edn_parser_t* parser, const char* s
 /*
  * Binary GCD algorithm (Stein's algorithm)
  */
-static int64_t ratio_gcd(int64_t a, int64_t b) {
-    /* Make both values positive for GCD calculation */
-    if (a < 0)
-        a = -a;
-    if (b < 0)
-        b = -b;
+static uint64_t ratio_gcd(uint64_t a, uint64_t b) {
+    /* Operates on magnitudes: negating a signed INT64_MIN would overflow. */
 
     /* Handle edge cases */
     if (a == 0)
@@ -201,7 +197,7 @@ static int64_t ratio_gcd(int64_t a, int64_t b) {
 
         /* Ensure a <= b, swap if needed */
         if (a > b) {
-            int64_t temp = a;
+            uint64_t temp = a;
             a = b;
             b = temp;
         }
@@ -962,7 +958,10 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
                 value->as.bigratio.denom_length = denom_end - denom_start;
             }
         } else {
-            int64_t g = ratio_gcd(numerator, denominator);
+            /* The denominator is at least 1 here, so g fits in int64_t. */
+            uint64_t numer_magnitude =
+                numerator < 0 ? 0 - (uint64_t) numerator : (uint64_t) numerator;
+            int64_t g = (int64_t) ratio_gcd(numer_magnitude, (uint64_t) denominator);
             if (g > 1) {
                 numerator /= g;
                 denominator /= g;
