@@ -360,6 +360,65 @@ TEST(api_double_get) {
     assert(fabs(result - 3.14) < 0.0001);
 }
 
+TEST(api_number_as_double_bigdec) {
+    double result;
+
+    edn_result_t r = edn_read("1.5M", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_BIGDEC);
+    assert(edn_number_as_double(r.value, &result));
+    assert_double_eq(result, 1.5);
+    edn_free(r.value);
+
+    r = edn_read("-2.5e3M", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_number_as_double(r.value, &result));
+    assert_double_eq(result, -2500.0);
+    edn_free(r.value);
+}
+
+TEST(api_number_as_double_bigdec_long) {
+    /* The exponent comes after more digits than a 512-byte buffer holds: 0.000...01e601M */
+    char input[1024];
+    size_t n = 0;
+    input[n++] = '-';
+    input[n++] = '0';
+    input[n++] = '.';
+    for (int i = 0; i < 600; i++) {
+        input[n++] = '0';
+    }
+    memcpy(input + n, "1e601M", 7);
+
+    edn_result_t r = edn_read(input, 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_BIGDEC);
+
+    double result;
+    assert(edn_number_as_double(r.value, &result));
+    assert_double_eq(result, -1.0);
+
+    edn_free(r.value);
+}
+
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+TEST(api_number_as_double_bigdec_underscores) {
+    double result;
+
+    edn_result_t r = edn_read("1_000M", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_BIGDEC);
+    assert(edn_number_as_double(r.value, &result));
+    assert_double_eq(result, 1000.0);
+    edn_free(r.value);
+
+    r = edn_read("-1_0.2_5e1_0M", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_number_as_double(r.value, &result));
+    assert_double_eq(result, -10.25e10);
+    edn_free(r.value);
+}
+#endif
+
 TEST(api_number_as_double_int) {
     edn_value_t value;
     value.type = EDN_TYPE_INT;
@@ -1860,6 +1919,11 @@ int main(void) {
     run_test_api_number_as_double_int();
     run_test_api_number_as_double_bigint();
     run_test_api_number_as_double_float();
+    run_test_api_number_as_double_bigdec();
+    run_test_api_number_as_double_bigdec_long();
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    run_test_api_number_as_double_bigdec_underscores();
+#endif
 
     /* BigInt N suffix tests */
     run_test_scan_number_bigint_suffix_simple();
