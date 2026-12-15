@@ -144,13 +144,14 @@ EDN_API bool edn_source_position(const edn_value_t* value, size_t* start, size_t
 /**
  * Get the C string value from an EDN string.
  *
- * This function implements lazy decoding:
- * - For strings without escapes: returns pointer to original input (zero-copy)
- * - For strings with escapes: decodes and caches result on first call
+ * The string is decoded lazily: the first call copies it out of the input
+ * buffer, decoding any escape sequences, and caches the result in the value.
+ * Later calls return the same pointer.
  *
  * @param value EDN string value
  * @param length Optional output parameter for string length (may be NULL)
- * @return Pointer to UTF-8 string, or NULL if value is not a string
+ * @return Pointer to UTF-8 string, or NULL if value is not a string or the
+ *         copy cannot be allocated
  *
  * The returned pointer is valid until the value is freed with edn_free().
  * The string is guaranteed to be null-terminated.
@@ -195,7 +196,10 @@ EDN_API bool edn_int64_get(const edn_value_t* value, int64_t* out);
  * @param radix Pointer to store the number base (may be NULL)
  * @return Pointer to digit string, or NULL if value is not a big integer
  *
- * The returned pointer is valid until the value is freed with edn_free().
+ * The digits carry no sign, radix prefix or N suffix. The string normally
+ * points into the input buffer given to edn_read() and is not null-terminated:
+ * use `length`. It is valid until the value is freed with edn_free(), provided
+ * the input buffer is still valid.
  */
 EDN_API const char* edn_bigint_get(const edn_value_t* value, size_t* length, bool* negative,
                                    uint8_t* radix);
@@ -220,8 +224,11 @@ EDN_API bool edn_double_get(const edn_value_t* value, double* out);
  * @param negative Pointer to store the sign (may be NULL)
  * @return Pointer to decimal string, or NULL if value is not a big decimal
  *
- * The returned pointer is valid until the value is freed with edn_free().
- * The string contains the exact decimal representation (e.g., "3.14159265358979323846").
+ * The string contains the exact decimal representation (e.g., "3.14159265358979323846"),
+ * without the sign and the M suffix. It normally points into the input buffer
+ * given to edn_read() and is not null-terminated: use `length`. It is valid
+ * until the value is freed with edn_free(), provided the input buffer is still
+ * valid.
  */
 EDN_API const char* edn_bigdec_get(const edn_value_t* value, size_t* length, bool* negative);
 
@@ -250,7 +257,9 @@ EDN_API bool edn_ratio_get(const edn_value_t* value, int64_t* numerator, int64_t
  * @param denom_length Pointer to store denominator string length (may be NULL)
  * @return true if value is EDN_TYPE_BIGRATIO, false otherwise
  *
- * The returned pointers are valid until the value is freed with edn_free().
+ * The strings point into the input buffer given to edn_read() and are not
+ * null-terminated: use the lengths. They are valid until the value is freed
+ * with edn_free(), provided the input buffer is still valid.
  */
 EDN_API bool edn_bigratio_get(const edn_value_t* value, const char** numerator,
                               size_t* numer_length, bool* numer_negative, const char** denominator,
@@ -260,11 +269,12 @@ EDN_API bool edn_bigratio_get(const edn_value_t* value, const char** numerator,
 /**
  * Convert any EDN number type to double.
  *
- * Automatically converts INT, BIGINT (may lose precision), FLOAT, and BIGDEC to double.
+ * Automatically converts INT, BIGINT (may lose precision), FLOAT, BIGDEC and,
+ * if enabled, RATIO to double. BIGRATIO is not converted.
  *
- * @param value EDN number value (INT, BIGINT, FLOAT, or BIGDEC)
+ * @param value EDN number value (INT, BIGINT, FLOAT, BIGDEC, or RATIO)
  * @param out Pointer to store the result
- * @return true if value is a number type, false otherwise
+ * @return true if value was converted, false otherwise
  */
 EDN_API bool edn_number_as_double(const edn_value_t* value, double* out);
 
@@ -343,6 +353,10 @@ EDN_API bool edn_string_equals(const edn_value_t* value, const char* str);
  * @param name Output for name pointer
  * @param name_length Optional output for name length (may be NULL)
  * @return true if value is EDN_TYPE_SYMBOL, false otherwise
+ *
+ * The namespace and name point into the input buffer given to edn_read() and
+ * are not null-terminated: use the lengths. They are valid until the value is
+ * freed with edn_free(), provided the input buffer is still valid.
  */
 EDN_API bool edn_symbol_get(const edn_value_t* value, const char** ns, size_t* ns_length,
                             const char** name, size_t* name_length);
@@ -356,6 +370,11 @@ EDN_API bool edn_symbol_get(const edn_value_t* value, const char** ns, size_t* n
  * @param name Output for name pointer
  * @param name_length Optional output for name length (may be NULL)
  * @return true if value is EDN_TYPE_KEYWORD, false otherwise
+ *
+ * The namespace and name do not include the leading ':'. They point into the
+ * input buffer given to edn_read() and are not null-terminated: use the
+ * lengths. They are valid until the value is freed with edn_free(), provided
+ * the input buffer is still valid.
  */
 EDN_API bool edn_keyword_get(const edn_value_t* value, const char** ns, size_t* ns_length,
                              const char** name, size_t* name_length);
@@ -494,7 +513,9 @@ EDN_API bool edn_map_contains_key(const edn_value_t* value, const edn_value_t* k
  * Look up value by keyword name in a map.
  *
  * Convenience wrapper that creates a keyword key internally and performs lookup.
- * Equivalent to creating ":keyword" and calling edn_map_lookup().
+ * Equivalent to creating ":keyword" and calling edn_map_lookup(), for a keyword
+ * without a namespace: the whole string is the name, so "a/b" does not find
+ * :a/b. Use edn_map_get_namespaced_keyword() for that.
  *
  * @param map EDN map value
  * @param keyword Keyword name (without the leading ':')
@@ -552,6 +573,8 @@ EDN_API edn_value_t* edn_map_get_string_key(const edn_value_t* map, const char* 
  * @return true if value is EDN_TYPE_TAGGED, false otherwise
  *
  * The tag string is the raw symbol name (e.g., "inst", "uuid", "myapp/custom").
+ * It points into the input buffer given to edn_read() and is not
+ * null-terminated: use `tag_length`.
  */
 EDN_API bool edn_tagged_get(const edn_value_t* value, const char** tag, size_t* tag_length,
                             edn_value_t** tagged_value);
@@ -764,9 +787,10 @@ typedef enum {
  */
 typedef struct {
     /**
-     * Size of this struct as known to the caller. MUST be set to
+     * Size of this struct as known to the caller. Set it to
      * sizeof(edn_parse_options_t) before passing to edn_read_with_options().
-     * A value of 0 is treated as "use defaults for all fields".
+     * Fields beyond struct_size are not read and take their defaults.
+     * A value of 0 is treated as the full size of the struct.
      */
     size_t struct_size;
 
@@ -835,8 +859,9 @@ EDN_API bool edn_value_has_meta(const edn_value_t* value);
 
 /**
  * Streaming output callback. Invoked with each emitted byte range. Return 0
- * to continue, non-zero to abort emission (the negative return is propagated
- * back to edn_write_*).
+ * to continue, non-zero to abort emission. A negative return value is
+ * propagated back to edn_write_* unchanged; a positive value n is reported
+ * as -n.
  */
 typedef int (*edn_writer_callback_fn)(const char* buf, size_t len, void* ctx);
 
@@ -959,10 +984,13 @@ EDN_API void edn_writer_registry_destroy(edn_writer_registry_t* registry);
  *   - Maximum nesting depth mirrors the reader's (EDN_DEFAULT_MAX_DEPTH);
  *     exceeding it returns -EDN_ERROR_MAX_DEPTH_EXCEEDED.
  *
- * All edn_emit_* functions return 0 on success; on failure they return a
- * negative -EDN_ERROR_* code and leave the emitter in an unusable state
- * (further emits return -EDN_ERROR_INVALID_STATE). The caller must still
- * call edn_emitter_destroy in either case.
+ * All edn_emit_* functions return 0 on success and a negative -EDN_ERROR_*
+ * code on failure. A rejected argument (-EDN_ERROR_INVALID_ARGUMENT) writes
+ * nothing and leaves the emitter usable, and so does a failed
+ * edn_emitter_finish. Any other failure should be treated as final: it
+ * normally leaves the emitter in an unusable state, in which further emits
+ * return -EDN_ERROR_INVALID_STATE. The caller must still call
+ * edn_emitter_destroy in either case.
  */
 
 typedef struct edn_emitter edn_emitter_t;
