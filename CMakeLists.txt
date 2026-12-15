@@ -1,7 +1,20 @@
 # EDN.C - CMake build configuration
 # Cross-platform build support for Unix, macOS, and Windows
 cmake_minimum_required(VERSION 3.10)
-project(edn C)
+
+# Library version: <Clojure major>.<Clojure minor>.<edn.c release>, read from the
+# EDN_VERSION_* macros in include/edn.h, which are the single source for it.
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/include/edn.h" EDN_VERSION_DEFINES
+     REGEX "^#define EDN_VERSION_(MAJOR|MINOR|PATCH) +[0-9]+")
+foreach(part MAJOR MINOR PATCH)
+    string(REGEX MATCH "EDN_VERSION_${part} +([0-9]+)" _ "${EDN_VERSION_DEFINES}")
+    set(EDN_VERSION_${part} "${CMAKE_MATCH_1}")
+endforeach()
+if(EDN_VERSION_MAJOR STREQUAL "" OR EDN_VERSION_MINOR STREQUAL "" OR EDN_VERSION_PATCH STREQUAL "")
+    message(FATAL_ERROR "Could not read EDN_VERSION_* from include/edn.h")
+endif()
+
+project(edn VERSION ${EDN_VERSION_MAJOR}.${EDN_VERSION_MINOR}.${EDN_VERSION_PATCH} LANGUAGES C)
 
 # C11 standard
 set(CMAKE_C_STANDARD 11)
@@ -158,7 +171,7 @@ install(TARGETS edn DESTINATION lib)
 install(FILES include/edn.h DESTINATION include)
 
 # Print configuration
-message(STATUS "EDN.C Build Configuration:")
+message(STATUS "EDN.C ${PROJECT_VERSION} Build Configuration:")
 message(STATUS "  System: ${CMAKE_SYSTEM_NAME}")
 message(STATUS "  Processor: ${CMAKE_SYSTEM_PROCESSOR}")
 message(STATUS "  Compiler: ${CMAKE_C_COMPILER_ID}")

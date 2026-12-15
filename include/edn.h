@@ -12,6 +12,27 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/**
+ * Library version: <Clojure major>.<Clojure minor>.<edn.c release>.
+ *
+ * The first two numbers name the Clojure release whose reader syntax the
+ * library follows (in full with EDN_ENABLE_CLOJURE_EXTENSION); the third
+ * counts edn.c releases for that Clojure release.
+ *
+ * These three numbers are the single source of the version: the build files
+ * read them from here.
+ */
+#define EDN_VERSION_MAJOR 1
+#define EDN_VERSION_MINOR 12
+#define EDN_VERSION_PATCH 0
+
+#define EDN_VERSION_STRINGIFY_(x) #x
+#define EDN_VERSION_STRING_(a, b, c) \
+    EDN_VERSION_STRINGIFY_(a) "." EDN_VERSION_STRINGIFY_(b) "." EDN_VERSION_STRINGIFY_(c)
+
+/** The version as a string literal, e.g. "1.12.0". */
+#define EDN_VERSION EDN_VERSION_STRING_(EDN_VERSION_MAJOR, EDN_VERSION_MINOR, EDN_VERSION_PATCH)
+
 #if defined(_WIN32) || defined(__CYGWIN__)
 #if defined(EDN_BUILDING_SHARED)
 #define EDN_API __declspec(dllexport)

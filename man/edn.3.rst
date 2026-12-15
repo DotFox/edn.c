@@ -125,6 +125,22 @@ need no extra flags. When using the header from the source tree, define
 ``EDN_ENABLE_CLOJURE_EXTENSION`` and ``EDN_ENABLE_EXPERIMENTAL_EXTENSION``
 exactly as they were defined for the library.
 
+Versions
+========
+
+The version has the form *major.minor.release*, for example 1.12.0. The
+first two numbers name the Clojure release whose reader syntax the library
+follows, in full when it is built with the Clojure extension. The third
+number counts the releases of edn.c for that Clojure release. A library
+built without the extensions carries the same version.
+
+The C interface is meant to stay compatible from one release to the next,
+so the version says nothing about compatibility.
+
+``edn.h`` defines the integer constants ``EDN_VERSION_MAJOR``,
+``EDN_VERSION_MINOR`` and ``EDN_VERSION_PATCH`` and the string literal
+``EDN_VERSION``. ``pkg-config --modversion edn`` reports the same version.
+
 Error codes
 ===========
 

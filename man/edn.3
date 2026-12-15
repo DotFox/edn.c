@@ -27,7 +27,7 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "edn" "3" "2026-12-15" "edn.c" "EDN.C Manual"
+.TH "edn" "3" "2026-12-15" "edn.c 1.12.0" "EDN.C Manual"
 .nr HY 0
 .nh
 .SH Name
@@ -150,6 +150,20 @@ settings in the installed \fBedn.h\fP, so programs using the installed header
 need no extra flags. When using the header from the source tree, define
 \fBEDN_ENABLE_CLOJURE_EXTENSION\fP and \fBEDN_ENABLE_EXPERIMENTAL_EXTENSION\fP
 exactly as they were defined for the library.
+.SH Versions
+.sp
+The version has the form \fImajor.minor.release\fP, for example 1.12.0. The
+first two numbers name the Clojure release whose reader syntax the library
+follows, in full when it is built with the Clojure extension. The third
+number counts the releases of edn.c for that Clojure release. A library
+built without the extensions carries the same version.
+.sp
+The C interface is meant to stay compatible from one release to the next,
+so the version says nothing about compatibility.
+.sp
+\fBedn.h\fP defines the integer constants \fBEDN_VERSION_MAJOR\fP,
+\fBEDN_VERSION_MINOR\fP and \fBEDN_VERSION_PATCH\fP and the string literal
+\fBEDN_VERSION\fP\&. \fBpkg\-config \-\-modversion edn\fP reports the same version.
 .SH Error codes
 .sp
 The reader reports errors in \fBedn_result_t\fP, see \fBedn_read\fP(3). The

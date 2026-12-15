@@ -28,6 +28,19 @@ TEST(edn_type_null) {
     assert(type == EDN_TYPE_NIL);
 }
 
+TEST(version_macros) {
+    /* EDN_VERSION is the three numbers joined with dots */
+    char expected[64];
+    snprintf(expected, sizeof(expected), "%d.%d.%d", EDN_VERSION_MAJOR, EDN_VERSION_MINOR,
+             EDN_VERSION_PATCH);
+    assert_str_eq(EDN_VERSION, expected);
+
+    /* The numbers are usable in preprocessor conditions */
+#if EDN_VERSION_MAJOR < 1 || (EDN_VERSION_MAJOR == 1 && EDN_VERSION_MINOR < 12)
+    assert(!"version is older than the first release");
+#endif
+}
+
 TEST(parse_eof_with_eof_value) {
     /* First, parse a simple value to use as eof_value */
     edn_result_t eof_result = edn_read(":eof", 0);
@@ -151,6 +164,7 @@ int main(void) {
     run_test_parse_empty_string();
     run_test_edn_free_null();
     run_test_edn_type_null();
+    run_test_version_macros();
     run_test_parse_eof_with_eof_value();
     run_test_parse_eof_without_eof_value();
     RUN_TEST(eof_value_after_complete_input);

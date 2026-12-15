@@ -584,7 +584,11 @@ See `bench/` directory for detailed benchmarking tools and results.
 
 ## Project Status
 
-**Current version**: 1.0.0 (Release Candidate)
+**Versioning**: `<Clojure major>.<Clojure minor>.<edn.c release>`. The first two numbers name the
+Clojure release whose reader syntax the library follows (in full with `CLOJURE_EXTENSION=1`); the
+third counts edn.c releases for that Clojure release. The version is defined once, by the
+`EDN_VERSION_*` macros in `include/edn.h`; the build files, `edn.pc` and the man pages take it
+from there. The C API is meant to stay compatible across releases.
 
 ✅ **Complete features:**
 - Full EDN specification support (reader + writer)

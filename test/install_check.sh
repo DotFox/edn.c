@@ -4,6 +4,7 @@
 #   - a consumer built only with pkg-config flags (no -DEDN_ENABLE_*) agrees with
 #     the library on edn_type_t values, linked both statically and dynamically
 #   - the installed header exposes exactly the features the library was built with
+#   - edn.pc and EDN_VERSION in the installed header carry the same version
 #   - on macOS the installed dylib records its absolute install name
 #   - uninstall removes everything it installed
 #
@@ -60,6 +61,8 @@ export PKG_CONFIG_SYSROOT_DIR="$STAGE"
 pkg-config --exists edn || fail "pkg-config cannot resolve edn.pc"
 CFLAGS_PC=$(pkg-config --cflags edn)
 LIBS_PC=$(pkg-config --libs edn)
+VERSION_PC=$(pkg-config --modversion edn)
+echo "$VERSION_PC" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "edn.pc has no usable version: '$VERSION_PC'"
 LIBS_PRIVATE=$(sed -n 's/^Libs.private: *//p' "$ROOT/lib/pkgconfig/edn.pc")
 
 cat >"$STAGE/consumer.c" <<'EOF'
@@ -94,6 +97,7 @@ int main(void)
 #else
     puts("clojure=0");
 #endif
+    puts("version=" EDN_VERSION);
     return failed;
 }
 EOF
@@ -109,6 +113,8 @@ run_consumer() {
     echo "$out"
     echo "$out" | grep -qx "clojure=$EXPECT_CLOJURE" ||
         fail "$label: installed header feature flags do not match the build (expected clojure=$EXPECT_CLOJURE)"
+    echo "$out" | grep -qx "version=$VERSION_PC" ||
+        fail "$label: EDN_VERSION in the installed header does not match edn.pc ($VERSION_PC)"
 }
 
 # shellcheck disable=SC2086 # pkg-config output is intentionally word-split

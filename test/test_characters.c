@@ -405,14 +405,14 @@ TEST(utf8_literal) {
         const char* input;
         uint32_t codepoint;
     } cases[] = {
-        {"\\\xC3\xA9", 0xE9},              /* é: 2 bytes */
-        {"\\\xC2\x80", 0x80},              /* first 2-byte character */
-        {"\\\xCE\xBB", 0x3BB},             /* λ */
-        {"\\\xE4\xB8\xAD", 0x4E2D},        /* 中: 3 bytes */
-        {"\\\xEF\xBF\xBF", 0xFFFF},        /* last 3-byte character */
-        {"\\\xF0\x9F\x98\x80", 0x1F600},   /* 😀: 4 bytes */
-        {"\\\xF4\x8F\xBF\xBF", 0x10FFFF},  /* last character */
-        {"\\\xC2\xA0", 0xA0},              /* no-break space is not EDN whitespace */
+        {"\\\xC3\xA9", 0xE9},             /* é: 2 bytes */
+        {"\\\xC2\x80", 0x80},             /* first 2-byte character */
+        {"\\\xCE\xBB", 0x3BB},            /* λ */
+        {"\\\xE4\xB8\xAD", 0x4E2D},       /* 中: 3 bytes */
+        {"\\\xEF\xBF\xBF", 0xFFFF},       /* last 3-byte character */
+        {"\\\xF0\x9F\x98\x80", 0x1F600},  /* 😀: 4 bytes */
+        {"\\\xF4\x8F\xBF\xBF", 0x10FFFF}, /* last character */
+        {"\\\xC2\xA0", 0xA0},             /* no-break space is not EDN whitespace */
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -455,8 +455,8 @@ TEST(utf8_literal_in_collection) {
 }
 
 TEST(utf8_literal_needs_delimiter) {
-    /* \éa is not a character followed by a symbol */
-    edn_result_t result = edn_read("\\\xC3\xA9" "a", 0);
+    /* \éa is not a character followed by a symbol (\x61 is 'a') */
+    edn_result_t result = edn_read("\\\xC3\xA9\x61", 0);
     assert(result.value == NULL);
     assert(result.error == EDN_ERROR_INVALID_CHARACTER);
     assert_str_eq(result.error_message, "Expected delimiter after character literal");

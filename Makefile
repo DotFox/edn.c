@@ -10,6 +10,13 @@ AR ?= ar
 EMCC ?= emcc
 EMAR ?= emar
 
+# Library version: <Clojure major>.<Clojure minor>.<edn.c release>, read from the
+# EDN_VERSION_* macros in include/edn.h, which are the single source for it.
+ifndef VERSION
+    edn_version_part = $(shell sed -n 's/^.define EDN_VERSION_$(1)  *\([0-9][0-9]*\) *$$/\1/p' include/edn.h)
+    VERSION := $(call edn_version_part,MAJOR).$(call edn_version_part,MINOR).$(call edn_version_part,PATCH)
+endif
+
 CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O2 -fvisibility=hidden
 INCLUDES = -Iinclude -Isrc
 LDFLAGS =
@@ -303,8 +310,10 @@ MAN_SRCS  = $(wildcard man/*.[0-9].rst)
 MAN_PAGES = $(MAN_SRCS:.rst=)
 
 # - drops the Docutils version comment;
+# - puts the library version in the page footer;
 # - turns hyphenation off;
 MAN_FIXUP = /^\.\\" by the Docutils .* manpage writer\.$$/ { next } \
+            /^\.TH / { sub(/"edn\.c"/, "\"edn.c $(VERSION)\"") } \
             { print } \
             /^\.TH / { print ".nr HY 0"; print ".nh" }
 
@@ -330,7 +339,6 @@ INCLUDEDIR   ?= $(PREFIX)/include
 PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
 MANDIR       ?= $(PREFIX)/share/man
 INSTALL      ?= install
-VERSION      ?= 0.1.0
 
 # Feature macros baked into the installed header
 FEATURE_MACROS := $(patsubst -D%,%,$(filter -DEDN_ENABLE_%,$(CFLAGS)))
@@ -367,6 +375,7 @@ uninstall:
 info:
 	@echo "EDN.C Build Configuration"
 	@echo "========================="
+	@echo "Version:      $(VERSION)"
 	@echo "Target:       $(TARGET)"
 	@echo "Compiler:     $(CC)"
 	@echo "CFLAGS:       $(CFLAGS) $(ARCH_FLAGS)"
