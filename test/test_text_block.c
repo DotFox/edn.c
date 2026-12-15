@@ -529,12 +529,10 @@ int main(void) {
     RUN_TEST(text_block_length_with_long_blank_line);
     RUN_TEST(text_block_write_escapes_quotes_and_backslashes);
     RUN_TEST(text_block_write_escaped_triple_quotes);
-
-    printf("\nAll text block tests passed!\n");
 #else
     RUN_TEST(text_block_disabled);
     printf("\nText block feature is disabled. Enable with EDN_ENABLE_EXPERIMENTAL_EXTENSION.\n");
 #endif
 
-    return 0;
+    TEST_SUMMARY("text block");
 }
