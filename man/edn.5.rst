@@ -162,12 +162,13 @@ Without the experimental extension the same input reads as the empty string
 Characters
 ==========
 
-A character literal is a backslash followed by a single ASCII character,
-by a name, or by a code:
+A character literal is a backslash followed by a single character, by a
+name, or by a code:
 
-``\a``, ``\(``, ``\\``
-   The character itself. Only a single byte is accepted here; a character
-   outside ASCII must be written as ``\uXXXX``.
+``\a``, ``\(``, ``\\``, ``\é``
+   The character itself. A character outside ASCII is given in UTF-8 and
+   must be a well-formed sequence. A space, tab, line feed or carriage
+   return cannot follow the backslash.
 
 ``\newline``, ``\return``, ``\space``, ``\tab``
    The named characters.

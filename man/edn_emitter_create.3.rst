@@ -101,9 +101,9 @@ Scalars
    valid UTF-8.
 
 ``edn_emit_character()``
-   Emits a character literal for a Unicode code point. Surrogates and
-   values above U+10FFFF are rejected. Code points above U+FFFF can only be
-   emitted by a library built with the experimental extension.
+   Emits a character literal for a Unicode code point, in the form
+   described in **edn_write**\ (3). Surrogates and values above U+10FFFF
+   are rejected.
 
 ``edn_emit_keyword()``, ``edn_emit_symbol()``
    Emit a keyword or a symbol without a namespace. ``name`` is given
@@ -222,9 +222,7 @@ Errors
    Collections are nested more than 1024 levels deep.
 
 ``EDN_ERROR_UNSUPPORTED_TYPE``
-   ``edn_emit_value()`` was given a tree that contains an external value,
-   or ``edn_emit_character()`` a code point above U+FFFF in a library built
-   without the experimental extension.
+   ``edn_emit_value()`` was given a tree that contains an external value.
 
 ``EDN_ERROR_OUT_OF_MEMORY``
    An allocation failed.

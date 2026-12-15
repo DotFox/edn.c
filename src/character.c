@@ -113,6 +113,48 @@ static bool is_valid_single_char(char c) {
     return true;
 }
 
+static size_t decode_utf8_char(const char* ptr, const char* end, uint32_t* codepoint) {
+    const unsigned char* p = (const unsigned char*) ptr;
+    size_t available = (size_t) (end - ptr);
+    size_t length;
+    uint32_t cp;
+    uint32_t min;
+
+    if (p[0] >= 0xC2 && p[0] <= 0xDF) {
+        length = 2;
+        cp = p[0] & 0x1F;
+        min = 0x80;
+    } else if (p[0] >= 0xE0 && p[0] <= 0xEF) {
+        length = 3;
+        cp = p[0] & 0x0F;
+        min = 0x800;
+    } else if (p[0] >= 0xF0 && p[0] <= 0xF4) {
+        length = 4;
+        cp = p[0] & 0x07;
+        min = 0x10000;
+    } else {
+        return 0;
+    }
+
+    if (available < length) {
+        return 0;
+    }
+
+    for (size_t i = 1; i < length; i++) {
+        if ((p[i] & 0xC0) != 0x80) {
+            return 0;
+        }
+        cp = (cp << 6) | (p[i] & 0x3F);
+    }
+
+    if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+        return 0;
+    }
+
+    *codepoint = cp;
+    return length;
+}
+
 static bool match_string(const char* ptr, const char* end, const char* str, size_t len) {
     if (ptr + len > end) {
         return false;
@@ -188,6 +230,15 @@ edn_value_t* edn_read_character(edn_parser_t* parser) {
         }
         ptr += 4;
 #endif
+    } else if ((unsigned char) *ptr >= 0x80) {
+        /* A character outside ASCII is written as itself, in UTF-8 */
+        size_t length = decode_utf8_char(ptr, end, &codepoint);
+        if (length == 0) {
+            edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,
+                                 "Invalid UTF-8 sequence in character literal", start, ptr + 1);
+            return NULL;
+        }
+        ptr += length;
     } else {
         if (!is_valid_single_char(*ptr)) {
             edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,

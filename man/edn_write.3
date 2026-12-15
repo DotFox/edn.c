@@ -137,10 +137,10 @@ requires a library built with the Clojure extension; otherwise writing
 fails with \fBEDN_ERROR_UNSUPPORTED_TYPE\fP\&.
 .TP
 .B \fBescape_unicode\fP
-In strings, write each non\-ASCII character up to U+FFFF as a \fB\euXXXX\fP
-escape. Characters above U+FFFF are still written as UTF\-8. Symbols,
-keywords and character literals are not affected. Such strings can only
-be read back by a library built with the Clojure extension.
+In strings and character literals, write each non\-ASCII character up to
+U+FFFF as a \fB\euXXXX\fP escape. Characters above U+FFFF are still written
+as UTF\-8. Symbols and keywords are not affected. Strings written this
+way can only be read back by a library built with the Clojure extension.
 .TP
 .B \fBnewline_at_end\fP
 Write a line feed after the value.
@@ -190,10 +190,11 @@ Floats with the shortest digits that read back as the same value, always
 with a decimal point or an exponent: \fB1.0\fP, \fB0.1\fP, \fB1E21\fP,
 \fB1.5E\-7\fP\&. The special values are \fB##Inf\fP, \fB##\-Inf\fP and \fB##NaN\fP\&.
 .IP \(bu 2
-Characters as \fB\enewline\fP, \fB\ereturn\fP, \fB\espace\fP and \fB\etab\fP, as the
-character itself for other printable ASCII characters, and as \fB\euXXXX\fP
-for everything else. With the Clojure extension \fB\eformfeed\fP and
-\fB\ebackspace\fP are written by name as well.
+Characters as \fB\enewline\fP, \fB\ereturn\fP, \fB\espace\fP and \fB\etab\fP, and
+otherwise as the character itself, in UTF\-8 outside ASCII: \fB\ea\fP,
+\fB\eé\fP\&. Control characters, Unicode whitespace and noncharacters are
+written as \fB\euXXXX\fP instead. With the Clojure extension \fB\eformfeed\fP
+and \fB\ebackspace\fP are written by name as well.
 .IP \(bu 2
 Strings, symbols, keywords and tags with the bytes they had in the input.
 Escape sequences in strings are preserved as written, not decoded and
@@ -231,10 +232,8 @@ or \fBstruct_size\fP is neither zero nor at least the size of the
 structure.
 .TP
 .B \fBEDN_ERROR_UNSUPPORTED_TYPE\fP
-The tree contains an external value; \fBemit_metadata\fP is set in a
-library built without the Clojure extension; or the tree contains a
-character above U+FFFF in a library built without the experimental
-extension.
+The tree contains an external value, or \fBemit_metadata\fP is set in a
+library built without the Clojure extension.
 .TP
 .B \fBEDN_ERROR_INVALID_STRING\fP
 \fBescape_unicode\fP is set and a string is not valid UTF\-8.

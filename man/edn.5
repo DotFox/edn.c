@@ -168,13 +168,14 @@ Without the experimental extension the same input reads as the empty string
 \fB\(dq\(dq\fP followed by further input.
 .SH Characters
 .sp
-A character literal is a backslash followed by a single ASCII character,
-by a name, or by a code:
+A character literal is a backslash followed by a single character, by a
+name, or by a code:
 .INDENT 0.0
 .TP
-.B \fB\ea\fP, \fB\e(\fP, \fB\e\e\fP
-The character itself. Only a single byte is accepted here; a character
-outside ASCII must be written as \fB\euXXXX\fP\&.
+.B \fB\ea\fP, \fB\e(\fP, \fB\e\e\fP, \fB\eé\fP
+The character itself. A character outside ASCII is given in UTF\-8 and
+must be a well\-formed sequence. A space, tab, line feed or carriage
+return cannot follow the backslash.
 .TP
 .B \fB\enewline\fP, \fB\ereturn\fP, \fB\espace\fP, \fB\etab\fP
 The named characters.

@@ -323,6 +323,16 @@ static int emit_metadata_prefix(emit_ctx_t* e, const edn_value_t* meta) {
 }
 #endif
 
+/* BMP characters that are not written as themselves in a character literal:
+ * control characters (C0, DEL, C1), characters with the Unicode White_Space
+ * property, and noncharacters. */
+static bool is_escaped_character(uint32_t cp) {
+    return cp <= 0x20 || (cp >= 0x7F && cp <= 0xA0) || cp == 0x1680 ||
+           (cp >= 0x2000 && cp <= 0x200A) || cp == 0x2028 || cp == 0x2029 || cp == 0x202F ||
+           cp == 0x205F || cp == 0x3000 || (cp >= 0xFDD0 && cp <= 0xFDEF) || cp == 0xFFFE ||
+           cp == 0xFFFF;
+}
+
 static int emit_character(emit_ctx_t* e, uint32_t cp) {
     if (emit(e, "\\", 1) != 0)
         return e->err;
@@ -351,22 +361,46 @@ static int emit_character(emit_ctx_t* e, uint32_t cp) {
         return emit(e, &c, 1);
     }
 
-    /* Supplementary codepoints can
-     * only reach this path via programmatic construction in those builds. */
-#ifndef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-    if (cp > 0xFFFF) {
+    /* Not a character: only reachable through a hand-built value. */
+    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
         e->err = -EDN_ERROR_UNSUPPORTED_TYPE;
         return e->err;
     }
-#endif
 
-    char buf[16];
-    int len = snprintf(buf, sizeof(buf), "u%04X", cp);
-    if (len < 0) {
-        e->err = -EDN_ERROR_OUT_OF_MEMORY;
-        return e->err;
+    /* \uXXXX for characters that would be invisible or could be taken for a
+     * separator after the backslash, and for every BMP character when the
+     * caller asked for ASCII output. All of these are below U+10000, so four
+     * digits are enough. */
+    if (cp <= 0xFFFF && (e->escape_unicode || is_escaped_character(cp))) {
+        char buf[8];
+        int len = snprintf(buf, sizeof(buf), "u%04X", (unsigned) cp);
+        if (len < 0) {
+            e->err = -EDN_ERROR_OUT_OF_MEMORY;
+            return e->err;
+        }
+        return emit(e, buf, (size_t) len);
     }
-    return emit(e, buf, (size_t) len);
+
+    /* Any other character is written as itself, in UTF-8. */
+    char utf8[4];
+    size_t n;
+    if (cp < 0x800) {
+        utf8[0] = (char) (0xC0 | (cp >> 6));
+        utf8[1] = (char) (0x80 | (cp & 0x3F));
+        n = 2;
+    } else if (cp < 0x10000) {
+        utf8[0] = (char) (0xE0 | (cp >> 12));
+        utf8[1] = (char) (0x80 | ((cp >> 6) & 0x3F));
+        utf8[2] = (char) (0x80 | (cp & 0x3F));
+        n = 3;
+    } else {
+        utf8[0] = (char) (0xF0 | (cp >> 18));
+        utf8[1] = (char) (0x80 | ((cp >> 12) & 0x3F));
+        utf8[2] = (char) (0x80 | ((cp >> 6) & 0x3F));
+        utf8[3] = (char) (0x80 | (cp & 0x3F));
+        n = 4;
+    }
+    return emit(e, utf8, n);
 }
 
 /* Strict UTF-8 decoder for one multi-byte sequence at `p`. Returns the byte

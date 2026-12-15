@@ -124,9 +124,9 @@ as \fB\euXXXX\fP under the \fBescape_unicode\fP option. The contents must be
 valid UTF\-8.
 .TP
 .B \fBedn_emit_character()\fP
-Emits a character literal for a Unicode code point. Surrogates and
-values above U+10FFFF are rejected. Code points above U+FFFF can only be
-emitted by a library built with the experimental extension.
+Emits a character literal for a Unicode code point, in the form
+described in \fBedn_write\fP(3). Surrogates and values above U+10FFFF
+are rejected.
 .TP
 .B \fBedn_emit_keyword()\fP, \fBedn_emit_symbol()\fP
 Emit a keyword or a symbol without a namespace. \fBname\fP is given
@@ -239,9 +239,7 @@ the output is not complete.
 Collections are nested more than 1024 levels deep.
 .TP
 .B \fBEDN_ERROR_UNSUPPORTED_TYPE\fP
-\fBedn_emit_value()\fP was given a tree that contains an external value,
-or \fBedn_emit_character()\fP a code point above U+FFFF in a library built
-without the experimental extension.
+\fBedn_emit_value()\fP was given a tree that contains an external value.
 .TP
 .B \fBEDN_ERROR_OUT_OF_MEMORY\fP
 An allocation failed.

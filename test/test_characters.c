@@ -399,6 +399,99 @@ TEST(api_null_out) {
     edn_free(result.value);
 }
 
+/* Characters outside ASCII written as themselves, in UTF-8 */
+TEST(utf8_literal) {
+    static const struct {
+        const char* input;
+        uint32_t codepoint;
+    } cases[] = {
+        {"\\\xC3\xA9", 0xE9},              /* é: 2 bytes */
+        {"\\\xC2\x80", 0x80},              /* first 2-byte character */
+        {"\\\xCE\xBB", 0x3BB},             /* λ */
+        {"\\\xE4\xB8\xAD", 0x4E2D},        /* 中: 3 bytes */
+        {"\\\xEF\xBF\xBF", 0xFFFF},        /* last 3-byte character */
+        {"\\\xF0\x9F\x98\x80", 0x1F600},   /* 😀: 4 bytes */
+        {"\\\xF4\x8F\xBF\xBF", 0x10FFFF},  /* last character */
+        {"\\\xC2\xA0", 0xA0},              /* no-break space is not EDN whitespace */
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        edn_result_t result = edn_read(cases[i].input, 0);
+        assert(result.error == EDN_OK);
+        assert(edn_type(result.value) == EDN_TYPE_CHARACTER);
+
+        uint32_t codepoint;
+        assert(edn_character_get(result.value, &codepoint));
+        assert_uint_eq(codepoint, cases[i].codepoint);
+
+        /* The value covers the backslash and the whole sequence */
+        size_t start, end;
+        assert(edn_source_position(result.value, &start, &end));
+        assert_uint_eq(start, 0);
+        assert_uint_eq(end, strlen(cases[i].input));
+
+        edn_free(result.value);
+    }
+}
+
+TEST(utf8_literal_in_collection) {
+    /* [\é \a \中] and a literal directly followed by a closing delimiter */
+    edn_result_t result = edn_read("[\\\xC3\xA9 \\a \\\xE4\xB8\xAD]", 0);
+    assert(result.error == EDN_OK);
+    assert_uint_eq(edn_vector_count(result.value), 3);
+
+    uint32_t codepoint;
+    assert(edn_character_get(edn_vector_get(result.value, 0), &codepoint));
+    assert_uint_eq(codepoint, 0xE9);
+    assert(edn_character_get(edn_vector_get(result.value, 1), &codepoint));
+    assert_uint_eq(codepoint, 'a');
+    assert(edn_character_get(edn_vector_get(result.value, 2), &codepoint));
+    assert_uint_eq(codepoint, 0x4E2D);
+    edn_free(result.value);
+
+    /* The same character written two ways is one set element */
+    result = edn_read("#{\\\xC3\xA9 \\u00E9}", 0);
+    assert(result.error == EDN_ERROR_DUPLICATE_ELEMENT);
+}
+
+TEST(utf8_literal_needs_delimiter) {
+    /* \éa is not a character followed by a symbol */
+    edn_result_t result = edn_read("\\\xC3\xA9" "a", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
+    assert_str_eq(result.error_message, "Expected delimiter after character literal");
+
+    result = edn_read("\\\xC3\xA9\xC3\xA9", 0);
+    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
+}
+
+TEST(utf8_literal_invalid) {
+    static const char* const inputs[] = {
+        "\\\x80",             /* stray continuation byte */
+        "\\\xFF",             /* not a UTF-8 byte */
+        "\\\xC3",             /* truncated at end of input */
+        "\\\xC3 ",            /* truncated before a delimiter */
+        "\\\xE4\xB8",         /* truncated 3-byte sequence */
+        "\\\xC0\xAF",         /* overlong '/' */
+        "\\\xE0\x80\xAF",     /* overlong, 3 bytes */
+        "\\\xED\xA0\x80",     /* surrogate U+D800 */
+        "\\\xF4\x90\x80\x80", /* above U+10FFFF */
+        "\\\xF8\x88\x80\x80", /* 5-byte form */
+    };
+
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        edn_result_t result = edn_read(inputs[i], 0);
+        assert(result.value == NULL);
+        assert(result.error == EDN_ERROR_INVALID_CHARACTER);
+        assert_str_eq(result.error_message, "Invalid UTF-8 sequence in character literal");
+        assert_uint_eq(result.error_start.offset, 0);
+    }
+
+    /* An explicit length that cuts the sequence short must not read past it */
+    edn_result_t result = edn_read("\\\xC3\xA9", 2);
+    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
+}
+
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
 
 TEST(extended_formfeed) {
@@ -727,6 +820,10 @@ int main(void) {
     RUN_TEST(api_wrong_type);
     RUN_TEST(api_null_value);
     RUN_TEST(api_null_out);
+    RUN_TEST(utf8_literal);
+    RUN_TEST(utf8_literal_in_collection);
+    RUN_TEST(utf8_literal_needs_delimiter);
+    RUN_TEST(utf8_literal_invalid);
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     RUN_TEST(extended_formfeed);

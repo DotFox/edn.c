@@ -110,10 +110,10 @@ that should differ from the defaults.
    fails with ``EDN_ERROR_UNSUPPORTED_TYPE``.
 
 ``escape_unicode``
-   In strings, write each non-ASCII character up to U+FFFF as a ``\uXXXX``
-   escape. Characters above U+FFFF are still written as UTF-8. Symbols,
-   keywords and character literals are not affected. Such strings can only
-   be read back by a library built with the Clojure extension.
+   In strings and character literals, write each non-ASCII character up to
+   U+FFFF as a ``\uXXXX`` escape. Characters above U+FFFF are still written
+   as UTF-8. Symbols and keywords are not affected. Strings written this
+   way can only be read back by a library built with the Clojure extension.
 
 ``newline_at_end``
    Write a line feed after the value.
@@ -153,10 +153,11 @@ Values are written as follows:
 - Floats with the shortest digits that read back as the same value, always
   with a decimal point or an exponent: ``1.0``, ``0.1``, ``1E21``,
   ``1.5E-7``. The special values are ``##Inf``, ``##-Inf`` and ``##NaN``.
-- Characters as ``\newline``, ``\return``, ``\space`` and ``\tab``, as the
-  character itself for other printable ASCII characters, and as ``\uXXXX``
-  for everything else. With the Clojure extension ``\formfeed`` and
-  ``\backspace`` are written by name as well.
+- Characters as ``\newline``, ``\return``, ``\space`` and ``\tab``, and
+  otherwise as the character itself, in UTF-8 outside ASCII: ``\a``,
+  ``\é``. Control characters, Unicode whitespace and noncharacters are
+  written as ``\uXXXX`` instead. With the Clojure extension ``\formfeed``
+  and ``\backspace`` are written by name as well.
 - Strings, symbols, keywords and tags with the bytes they had in the input.
   Escape sequences in strings are preserved as written, not decoded and
   encoded again. A string that was read from a text block is written as an
@@ -194,10 +195,8 @@ Errors
    structure.
 
 ``EDN_ERROR_UNSUPPORTED_TYPE``
-   The tree contains an external value; ``emit_metadata`` is set in a
-   library built without the Clojure extension; or the tree contains a
-   character above U+FFFF in a library built without the experimental
-   extension.
+   The tree contains an external value, or ``emit_metadata`` is set in a
+   library built without the Clojure extension.
 
 ``EDN_ERROR_INVALID_STRING``
    ``escape_unicode`` is set and a string is not valid UTF-8.

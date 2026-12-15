@@ -883,8 +883,9 @@ typedef struct edn_writer_registry edn_writer_registry_t;
  *   indent           - implemented as a boolean toggle: 0 = compact, non-zero = pretty-print
  *   sort_unordered   - implemented (byte-wise lex order on serialized elements; maps and sets)
  *   emit_metadata    - implemented (requires EDN_ENABLE_CLOJURE_EXTENSION)
- *   escape_unicode   - implemented (non-ASCII bytes in strings -> \uXXXX BMP escapes;
- *                                   supplementary codepoints pass through as UTF-8)
+ *   escape_unicode   - implemented (non-ASCII characters in strings and character
+ *                                   literals -> \uXXXX BMP escapes; supplementary
+ *                                   codepoints pass through as UTF-8)
  *   writer_registry  - NOT IMPLEMENTED (EDN_TYPE_EXTERNAL -> EDN_ERROR_UNSUPPORTED_TYPE)
  *   newline_at_end   - implemented
  */
@@ -895,8 +896,8 @@ typedef struct {
                                                elements (byte-wise on serialized form) */
     bool emit_metadata;                     /* emit ^... metadata prefixes
                                                (requires EDN_ENABLE_CLOJURE_EXTENSION) */
-    bool escape_unicode;                    /* escape non-ASCII bytes in strings as
-                                               \uXXXX (BMP only) */
+    bool escape_unicode;                    /* escape non-ASCII characters in strings and
+                                               character literals as \uXXXX (BMP only) */
     bool newline_at_end;                    /* emit trailing '\n' after value */
     edn_writer_registry_t* writer_registry; /* reserved */
 } edn_write_options_t;
@@ -1063,7 +1064,10 @@ EDN_API int edn_emit_symbol_ns(edn_emitter_t* emitter, const char* ns, const cha
 
 /**
  * Emit a character literal. Codepoints > 0x10FFFF and surrogates
- * (0xD800..0xDFFF) return -EDN_ERROR_INVALID_ARGUMENT.
+ * (0xD800..0xDFFF) return -EDN_ERROR_INVALID_ARGUMENT. A character outside
+ * ASCII is written as itself in UTF-8; control characters, Unicode whitespace
+ * and noncharacters are written as \uXXXX, and so is every BMP character
+ * when options->escape_unicode is set.
  */
 EDN_API int edn_emit_character(edn_emitter_t* emitter, uint32_t codepoint);
 

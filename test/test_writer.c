@@ -412,9 +412,34 @@ TEST(write_character_newline) {
 }
 
 TEST(write_character_unicode) {
+    /* A character outside ASCII is written as itself, in UTF-8 */
     char* s = write_roundtrip("\\u00e9");
     assert(s != NULL);
-    assert_str_eq(s, "\\u00E9");
+    assert_str_eq(s, "\\\xC3\xA9");
+    free(s);
+    assert_true(roundtrip_equal("\\u00e9"));
+
+    s = write_roundtrip("\\\xE4\xB8\xAD");
+    assert(s != NULL);
+    assert_str_eq(s, "\\\xE4\xB8\xAD");
+    free(s);
+}
+
+TEST(write_character_control_and_space_escaped) {
+    /* Control characters and Unicode whitespace stay visible as \uXXXX */
+    static const char* const literals[] = {"\\u0007", "\\u007F", "\\u0085", "\\u00A0",
+                                           "\\u2003", "\\u2028", "\\u3000"};
+    for (size_t i = 0; i < sizeof(literals) / sizeof(literals[0]); i++) {
+        char* s = write_roundtrip(literals[i]);
+        assert(s != NULL);
+        assert_str_eq(s, literals[i]);
+        free(s);
+    }
+
+    /* Also when the input spelled the character out */
+    char* s = write_roundtrip("\\\xC2\xA0");
+    assert(s != NULL);
+    assert_str_eq(s, "\\u00A0");
     free(s);
 }
 
@@ -436,39 +461,38 @@ TEST(write_character_control_codepoint) {
     free(s);
 }
 
-#ifndef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-/* In non-EXPERIMENTAL builds the character parser only accepts exactly 4 hex
- * digits, so a supplementary codepoint cannot arise from parsing. We
- * construct one directly to verify the writer refuses rather than emitting
- * input the parser would reject. The stack value owns no arena, so we must
- * NOT call edn_free on it. */
-static int sink_cb(const char* data, size_t n, void* ctx) {
-    (void) data;
-    (void) n;
-    (void) ctx;
-    return 0;
+TEST(write_character_supplementary) {
+    /* Characters above U+FFFF are written as UTF-8 in every build, and read back */
+    char* s = write_roundtrip("\\\xF0\x9F\x98\x80");
+    assert(s != NULL);
+    assert_str_eq(s, "\\\xF0\x9F\x98\x80");
+    free(s);
+    assert_true(roundtrip_equal("\\\xF0\x9F\x98\x80"));
+
+    s = write_roundtrip("\\\xF4\x8F\xBF\xBF");
+    assert(s != NULL);
+    assert_str_eq(s, "\\\xF4\x8F\xBF\xBF");
+    free(s);
 }
 
-TEST(write_character_supplementary_rejected_without_experimental) {
+TEST(write_character_invalid_codepoint_rejected) {
+    /* Not reachable from parsing: a hand-built value holding a surrogate or a
+     * value above U+10FFFF. The stack value owns no arena, so it is not freed. */
     edn_value_t v = {0};
     v.type = EDN_TYPE_CHARACTER;
-    v.as.character = 0x1F600;
 
-    char* s = edn_write_string(&v, NULL, NULL);
-    assert(s == NULL);
-
-    int rc = edn_write_stream(&v, sink_cb, NULL, NULL);
-    assert_int_eq(rc, -EDN_ERROR_UNSUPPORTED_TYPE);
+    v.as.character = 0xD800;
+    assert(edn_write_string(&v, NULL, NULL) == NULL);
+    v.as.character = 0x110000;
+    assert(edn_write_string(&v, NULL, NULL) == NULL);
 }
-#endif
 
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-TEST(write_character_supplementary_emits_under_experimental) {
-    /* The 4-6 digit \u parser accepts 5-digit supplementary codepoints, and
-     * snprintf("%04X", cp) emits the natural-width form. */
+TEST(write_character_supplementary_from_long_escape) {
+    /* The 4-6 digit \u form is read, and written back as the character itself */
     char* s = write_roundtrip("\\u1F600");
     assert(s != NULL);
-    assert_str_eq(s, "\\u1F600");
+    assert_str_eq(s, "\\\xF0\x9F\x98\x80");
     free(s);
     assert_true(roundtrip_equal("\\u1F600"));
 }
@@ -1336,11 +1360,16 @@ TEST(write_escape_unicode_does_not_affect_keyword_with_utf8) {
     free(s);
 }
 
-TEST(write_escape_unicode_does_not_affect_character) {
-    /* Character emitter already escapes non-ASCII; flag must not double-process. */
-    char* s = write_with_escape_unicode("\\u00E9");
+TEST(write_escape_unicode_escapes_character) {
+    /* As in strings: BMP characters become \uXXXX, supplementary ones stay UTF-8 */
+    char* s = write_with_escape_unicode("\\\xC3\xA9");
     assert(s != NULL);
     assert_str_eq(s, "\\u00E9");
+    free(s);
+
+    s = write_with_escape_unicode("\\\xF0\x9F\x98\x80");
+    assert(s != NULL);
+    assert_str_eq(s, "\\\xF0\x9F\x98\x80");
     free(s);
 }
 
@@ -1937,7 +1966,43 @@ TEST(emit_character_named) {
 }
 
 TEST(emit_character_unicode_bmp) {
-    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 0x00E9), 0); }, "\\u00E9");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 0x00E9), 0); }, "\\\xC3\xA9");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 0x4E2D), 0); }, "\\\xE4\xB8\xAD");
+    /* Control characters and Unicode whitespace are escaped */
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 0x0007), 0); }, "\\u0007");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 0x00A0), 0); }, "\\u00A0");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 0x2028), 0); }, "\\u2028");
+}
+
+TEST(emit_character_supplementary) {
+    /* Works in every build, and the reader accepts the output */
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+    assert(em != NULL);
+    assert_int_eq(edn_emit_character(em, 0x1F600), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    assert_str_eq(c.buf, "\\\xF0\x9F\x98\x80");
+    edn_emitter_destroy(em);
+
+    edn_result_t r = edn_read(c.buf, 0);
+    assert(r.error == EDN_OK);
+    uint32_t cp = 0;
+    assert(edn_character_get(r.value, &cp));
+    assert_uint_eq(cp, 0x1F600);
+    edn_free(r.value);
+}
+
+TEST(emit_character_escape_unicode) {
+    emit_capture_t c = {{0}, 0};
+    edn_write_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.escape_unicode = true;
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, &opts);
+    assert(em != NULL);
+    assert_int_eq(edn_emit_character(em, 0x00E9), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    assert_str_eq(c.buf, "\\u00E9");
+    edn_emitter_destroy(em);
 }
 
 TEST(emit_character_invalid_codepoint_fails) {
@@ -2716,13 +2781,13 @@ int main(void) {
     RUN_TEST(write_character_letter);
     RUN_TEST(write_character_newline);
     RUN_TEST(write_character_unicode);
+    RUN_TEST(write_character_control_and_space_escaped);
+    RUN_TEST(write_character_supplementary);
+    RUN_TEST(write_character_invalid_codepoint_rejected);
     RUN_TEST(write_character_bmp_max);
     RUN_TEST(write_character_control_codepoint);
-#ifndef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-    RUN_TEST(write_character_supplementary_rejected_without_experimental);
-#endif
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-    RUN_TEST(write_character_supplementary_emits_under_experimental);
+    RUN_TEST(write_character_supplementary_from_long_escape);
 #endif
     RUN_TEST(write_symbol_simple);
     RUN_TEST(write_symbol_namespaced);
@@ -2792,7 +2857,7 @@ int main(void) {
     RUN_TEST(write_escape_unicode_empty_string);
     RUN_TEST(write_escape_unicode_inside_collection);
     RUN_TEST(write_escape_unicode_does_not_affect_keyword_with_utf8);
-    RUN_TEST(write_escape_unicode_does_not_affect_character);
+    RUN_TEST(write_escape_unicode_escapes_character);
     RUN_TEST(write_escape_unicode_with_sort_unordered);
 
     /* sort_unordered */
@@ -2881,6 +2946,8 @@ int main(void) {
     RUN_TEST(emit_character_ascii);
     RUN_TEST(emit_character_named);
     RUN_TEST(emit_character_unicode_bmp);
+    RUN_TEST(emit_character_supplementary);
+    RUN_TEST(emit_character_escape_unicode);
     RUN_TEST(emit_character_invalid_codepoint_fails);
     RUN_TEST(emit_character_surrogate_fails);
     RUN_TEST(emit_top_level_double_value_fails);

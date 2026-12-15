@@ -9,7 +9,7 @@
 :Manual section: 3
 :Manual group: EDN.C Manual
 :Version: edn.c
-:Date: 2026-12-14
+:Date: 2026-12-15
 
 Synopsis
 ========
@@ -112,7 +112,7 @@ Clojure extension
 Experimental extension
    Built with ``make EXPERIMENTAL_EXTENSION=1`` or the CMake option
    ``EDN_ENABLE_EXPERIMENTAL_EXTENSION``. Adds text blocks, underscores in
-   numeric literals and character literals above U+FFFF.
+   numeric literals and ``\u`` character escapes of up to six digits.
 
 ``make ALL=1`` enables both.
 

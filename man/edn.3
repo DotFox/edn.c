@@ -27,7 +27,7 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "edn" "3" "2026-12-14" "edn.c" "EDN.C Manual"
+.TH "edn" "3" "2026-12-15" "edn.c" "EDN.C Manual"
 .nr HY 0
 .nh
 .SH Name
@@ -137,7 +137,7 @@ namespaced map syntax and metadata. It also adds the functions
 .B Experimental extension
 Built with \fBmake EXPERIMENTAL_EXTENSION=1\fP or the CMake option
 \fBEDN_ENABLE_EXPERIMENTAL_EXTENSION\fP\&. Adds text blocks, underscores in
-numeric literals and character literals above U+FFFF.
+numeric literals and \fB\eu\fP character escapes of up to six digits.
 .UNINDENT
 .sp
 \fBmake ALL=1\fP enables both.
