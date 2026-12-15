@@ -497,7 +497,10 @@ static int emit_string(emit_ctx_t* e, const edn_value_t* v) {
     if (emit(e, "\"", 1) != 0)
         return e->err;
     size_t len = edn_string_get_length(v);
-    if (e->escape_unicode) {
+    if (v->as.string.decoded != NULL && v->as.string.data == v->as.string.decoded) {
+        if (emit_string_text(e, v->as.string.data, len) != 0)
+            return e->err;
+    } else if (e->escape_unicode) {
         if (emit_string_bytes_escaped(e, v->as.string.data, len) != 0)
             return e->err;
     } else {
