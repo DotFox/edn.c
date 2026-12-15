@@ -1892,6 +1892,40 @@ TEST(emit_symbol_invalid_fails) {
     edn_emitter_destroy(em);
 }
 
+TEST(emit_symbol_reserved_name_fails) {
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+    assert(em != NULL);
+    assert_int_eq(edn_emit_begin_vector(em), 0);
+    /* These would read back as nil and booleans, not as symbols. */
+    assert_int_eq(edn_emit_symbol(em, "nil"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol(em, "true"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol(em, "false"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* The reader rejects them as tags too. */
+    assert_int_eq(edn_emit_tag(em, "nil"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* Longer names, namespaced names and keywords are ordinary identifiers;
+     * the rejections above leave the emitter usable. */
+    assert_int_eq(edn_emit_symbol(em, "nil?"), 0);
+    assert_int_eq(edn_emit_symbol(em, "truer"), 0);
+    assert_int_eq(edn_emit_symbol_ns(em, "ns", "nil"), 0);
+    assert_int_eq(edn_emit_symbol_ns(em, "true", "false"), 0);
+    assert_int_eq(edn_emit_keyword(em, "nil"), 0);
+    assert_int_eq(edn_emit_tag(em, "ns/true"), 0);
+    assert_int_eq(edn_emit_int(em, 1), 0);
+    assert_int_eq(edn_emit_end_vector(em), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    assert_str_eq(c.buf, "[nil? truer ns/nil true/false :nil #ns/true 1]");
+
+    /* Everything that was accepted is read back as it was emitted */
+    edn_result_t r = edn_read(c.buf, 0);
+    assert(r.error == EDN_OK);
+    assert_uint_eq(edn_vector_count(r.value), 6);
+    assert(edn_type(edn_vector_get(r.value, 2)) == EDN_TYPE_SYMBOL);
+    assert(edn_type(edn_vector_get(r.value, 3)) == EDN_TYPE_SYMBOL);
+    edn_free(r.value);
+    edn_emitter_destroy(em);
+}
+
 TEST(emit_character_ascii) {
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_character(em, 'a'), 0); }, "\\a");
 }
@@ -2359,6 +2393,14 @@ TEST(emit_bigratio_invalid_fails) {
     assert_int_eq(edn_emit_bigratio(em, "1", "-3"), -EDN_ERROR_INVALID_ARGUMENT);
     /* Empty numerator. */
     assert_int_eq(edn_emit_bigratio(em, "", "3"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* Zero denominator, and leading zeros: the reader accepts neither. */
+    assert_int_eq(edn_emit_bigratio(em, "1", "0"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_bigratio(em, "1", "000"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_bigratio(em, "1", "03"), -EDN_ERROR_INVALID_ARGUMENT);
+    /* A zero inside the denominator is fine, and the emitter is still usable. */
+    assert_int_eq(edn_emit_bigratio(em, "1", "30"), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    assert_str_eq(c.buf, "1/30");
     edn_emitter_destroy(em);
 }
 
@@ -2835,6 +2877,7 @@ int main(void) {
     RUN_TEST(emit_slash_in_other_positions_fails);
     RUN_TEST(emit_keyword_invalid_fails);
     RUN_TEST(emit_symbol_invalid_fails);
+    RUN_TEST(emit_symbol_reserved_name_fails);
     RUN_TEST(emit_character_ascii);
     RUN_TEST(emit_character_named);
     RUN_TEST(emit_character_unicode_bmp);
