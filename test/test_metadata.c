@@ -282,6 +282,39 @@ TEST(metadata_eof_after_value) {
     assert(result.error_message != NULL);
 }
 
+TEST(metadata_missing_before_delimiter) {
+    /* "^" directly before a closing delimiter has no metadata form */
+    edn_result_t result = edn_read("[1 ^]", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_INVALID_SYNTAX);
+    assert_str_eq(result.error_message, "Expected metadata after '^'");
+    assert_uint_eq(result.error_start.offset, 3);
+    assert_uint_eq(result.error_end.offset, 4);
+
+    /* At top level it must not read as success without a value */
+    result = edn_read("^]", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_INVALID_SYNTAX);
+}
+
+TEST(metadata_missing_value_before_delimiter) {
+    /* "[^:a]" has metadata but nothing to attach it to: it is not "[]" */
+    edn_result_t result = edn_read("[^:a]", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_INVALID_SYNTAX);
+    assert_str_eq(result.error_message, "Metadata must be followed by a value");
+    assert_uint_eq(result.error_start.offset, 1);
+    assert_uint_eq(result.error_end.offset, 4);
+
+    result = edn_read("{:k ^:a}", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_INVALID_SYNTAX);
+
+    result = edn_read("^:a )", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_INVALID_SYNTAX);
+}
+
 TEST(metadata_invalid_type) {
     /* ^123 [1 2 3] should error (numbers not allowed as metadata) */
     edn_result_t result = edn_read("^123 [1 2 3]", 0);
@@ -483,6 +516,8 @@ int main(void) {
     RUN_TEST(no_metadata_by_default);
     RUN_TEST(metadata_eof_after_marker);
     RUN_TEST(metadata_eof_after_value);
+    RUN_TEST(metadata_missing_before_delimiter);
+    RUN_TEST(metadata_missing_value_before_delimiter);
     RUN_TEST(metadata_invalid_type);
     RUN_TEST(metadata_with_whitespace);
     RUN_TEST(metadata_complex_map);
