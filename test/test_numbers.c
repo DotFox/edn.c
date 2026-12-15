@@ -1708,6 +1708,42 @@ TEST(api_parse_ratio_already_reduced) {
     edn_free(r.value);
 }
 
+TEST(api_parse_ratio_int64_min_numerator) {
+    /* INT64_MIN has no positive counterpart: reducing it must not overflow or loop */
+    int64_t numerator, denominator;
+
+    edn_result_t r = edn_read("-9223372036854775808/2", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_INT);
+    assert(edn_int64_get(r.value, &numerator));
+    assert(numerator == INT64_MIN / 2);
+    edn_free(r.value);
+
+    r = edn_read("-9223372036854775808/6", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_RATIO);
+    assert(edn_ratio_get(r.value, &numerator, &denominator));
+    assert(numerator == INT64_MIN / 2);
+    assert(denominator == 3);
+    edn_free(r.value);
+
+    /* Already in lowest terms */
+    r = edn_read("-9223372036854775808/3", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_RATIO);
+    assert(edn_ratio_get(r.value, &numerator, &denominator));
+    assert(numerator == INT64_MIN);
+    assert(denominator == 3);
+    edn_free(r.value);
+
+    r = edn_read("-9223372036854775808/1", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_INT);
+    assert(edn_int64_get(r.value, &numerator));
+    assert(numerator == INT64_MIN);
+    edn_free(r.value);
+}
+
 #endif /* EDN_ENABLE_CLOJURE_EXTENSION */
 
 #ifndef EDN_ENABLE_CLOJURE_EXTENSION
@@ -1838,6 +1874,7 @@ int main(void) {
     run_test_api_parse_ratio_reduction();
     run_test_api_parse_ratio_reduction_negative();
     run_test_api_parse_ratio_already_reduced();
+    run_test_api_parse_ratio_int64_min_numerator();
 #else
     /* Test that ratio syntax is rejected when disabled */
     run_test_api_parse_ratio_disabled();
