@@ -533,6 +533,5 @@ int main(void) {
     RUN_TEST(metadata_disabled);
 #endif
 
-    printf("\nAll metadata tests passed!\n");
-    return 0;
+    TEST_SUMMARY("metadata");
 }
