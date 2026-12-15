@@ -1294,12 +1294,17 @@ static bool is_lone_slash(const char* s, size_t len) {
     return len == 1 && s[0] == '/';
 }
 
+static bool is_reserved_name(const char* s, size_t len) {
+    return (len == 3 && memcmp(s, "nil", 3) == 0) || (len == 4 && memcmp(s, "true", 4) == 0) ||
+           (len == 5 && memcmp(s, "false", 5) == 0);
+}
+
 static bool valid_tag(const char* s, size_t len) {
     if (len == 0 || !is_tag_start((unsigned char) s[0]))
         return false;
     const char* slash = memchr(s, '/', len);
     if (slash == NULL)
-        return valid_sym_chunk(s, len);
+        return valid_sym_chunk(s, len) && !is_reserved_name(s, len);
     size_t ns_len = (size_t) (slash - s);
     const char* name = slash + 1;
     size_t name_len = len - ns_len - 1;
@@ -1767,6 +1772,8 @@ int edn_emit_symbol(edn_emitter_t* em, const char* name) {
         return -EDN_ERROR_INVALID_ARGUMENT;
     if (!is_lone_slash(name, strlen(name)) && !valid_sym_chunk(name, strlen(name)))
         return -EDN_ERROR_INVALID_ARGUMENT;
+    if (is_reserved_name(name, strlen(name)))
+        return -EDN_ERROR_INVALID_ARGUMENT;
     int r = emitter_pre_value(em, PAYLOAD_SYMBOL);
     if (r != 0)
         return r;
@@ -1845,6 +1852,8 @@ int edn_emit_bigratio(edn_emitter_t* em, const char* numerator, const char* deno
     size_t dlen;
     bool dneg;
     if (!split_sign_and_validate_digits(denominator, 10, &d, &dlen, &dneg))
+        return -EDN_ERROR_INVALID_ARGUMENT;
+    if (d[0] == '0')
         return -EDN_ERROR_INVALID_ARGUMENT;
     int r = emitter_pre_value(em, PAYLOAD_BIGNUM);
     if (r != 0)

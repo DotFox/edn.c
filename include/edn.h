@@ -1024,7 +1024,9 @@ EDN_API int edn_emit_string(edn_emitter_t* emitter, const char* s, size_t len);
  * Emit a keyword/symbol. Names and namespaces are validated against the
  * reader's identifier grammar; invalid input returns
  * -EDN_ERROR_INVALID_ARGUMENT. "/" is accepted as a symbol name and as the
- * name of a namespaced symbol or keyword (`/`, `ns//`, `:ns//`).
+ * name of a namespaced symbol or keyword (`/`, `ns//`, `:ns//`). A symbol
+ * without a namespace cannot be named nil, true or false, which would read
+ * back as nil and booleans; `ns/nil` and `:nil` are accepted.
  */
 EDN_API int edn_emit_keyword(edn_emitter_t* emitter, const char* name);
 EDN_API int edn_emit_keyword_ns(edn_emitter_t* emitter, const char* ns, const char* name);
@@ -1048,7 +1050,7 @@ EDN_API int edn_emit_bigint(edn_emitter_t* emitter, const char* digits, int radi
 
 /**
  * Emit a big ratio. Numerator may have a leading '-' sign; denominator is
- * positive-magnitude digits only.
+ * positive-magnitude digits only, and must not be zero or start with a zero.
  */
 EDN_API int edn_emit_bigratio(edn_emitter_t* emitter, const char* numerator,
                               const char* denominator);
