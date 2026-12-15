@@ -1040,6 +1040,51 @@ TEST(edn_parse_float_no_leading_zero) {
     edn_free(r.value);
 }
 
+TEST(edn_parse_float_long_literal) {
+    /* A literal longer than the stack buffer of the strtod() fallback: 1.111...1 */
+    char input[1024];
+    size_t n = 0;
+    input[n++] = '1';
+    input[n++] = '.';
+    while (n < 700) {
+        input[n++] = '1';
+    }
+    input[n] = '\0';
+
+    edn_result_t r = edn_read(input, 0);
+
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_FLOAT);
+    double d;
+    assert(edn_double_get(r.value, &d));
+    /* The nearest double to 1.111...1 is the nearest double to 10/9 */
+    assert_double_eq(d, 10.0 / 9.0);
+
+    edn_free(r.value);
+}
+
+TEST(edn_parse_float_long_literal_with_exponent) {
+    /* The exponent comes after more digits than the stack buffer holds: 0.000...01e601 */
+    char input[1024];
+    size_t n = 0;
+    input[n++] = '0';
+    input[n++] = '.';
+    for (int i = 0; i < 600; i++) {
+        input[n++] = '0';
+    }
+    memcpy(input + n, "1e601", 6);
+
+    edn_result_t r = edn_read(input, 0);
+
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_FLOAT);
+    double d;
+    assert(edn_double_get(r.value, &d));
+    assert_double_eq(d, 1.0);
+
+    edn_free(r.value);
+}
+
 /* Test scientific notation parsing */
 TEST(edn_parse_scientific_positive_exp) {
     edn_result_t r = edn_read("1.5e10", 0);
@@ -1931,6 +1976,8 @@ int main(void) {
     run_test_edn_parse_float_negative();
     run_test_edn_parse_float_leading_zero();
     run_test_edn_parse_float_no_leading_zero();
+    run_test_edn_parse_float_long_literal();
+    run_test_edn_parse_float_long_literal_with_exponent();
 
     /* Scientific notation */
     run_test_edn_parse_scientific_positive_exp();

@@ -12,12 +12,12 @@
  * Supports: int64, BigInt, doubles, BigDecimal, hex, octal, radix, ratios.
  */
 
-#include <errno.h>
 #include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "edn_internal.h"
@@ -479,8 +479,10 @@ static inline bool parse_double_fast(int64_t mantissa, int64_t exponent, bool ne
  * 4. Fall back to strtod() for edge cases
  * 
  * Skips underscores if EDN_ENABLE_EXPERIMENTAL_EXTENSION is enabled.
+ *
+ * Returns false only if the strtod() fallback cannot allocate memory.
  */
-static double parse_double_from_buffer(const char* start, const char* end) {
+static bool parse_double_from_buffer(const char* start, const char* end, double* out) {
     const char* ptr = start;
     bool negative = false;
 
@@ -573,58 +575,45 @@ static double parse_double_from_buffer(const char* start, const char* end) {
      * because digit_count <= 15 guarantees the value fits. */
     double result;
     if (digit_count <= 15 && parse_double_fast((int64_t) mantissa_u, exponent, negative, &result)) {
-        return result;
+        *out = result;
+        return true;
     }
 
-    /* Fall back to strtod() for edge cases */
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-    /* For strtod fallback with underscores, we need to create a cleaned buffer */
-    char buffer[512];
-    size_t buf_idx = 0;
+    /* Fall back to strtod() for edge cases. It needs a NUL-terminated copy of
+     * the literal, without the underscores the experimental extension allows.
+     * Literals too long for the stack buffer are copied to the heap. */
+    char stack_buffer[512];
+    char* buffer = stack_buffer;
+    size_t len = (size_t) (end - start);
 
-    for (const char* p = start; p < end && buf_idx < sizeof(buffer) - 1; p++) {
-        if (*p != '_') {
-            buffer[buf_idx++] = *p;
+    if (len >= sizeof(stack_buffer)) {
+        buffer = malloc(len + 1);
+        if (!buffer) {
+            return false;
         }
     }
 
-    if (buf_idx >= sizeof(buffer)) {
-        return NAN;
+    size_t buf_idx = 0;
+    for (const char* p = start; p < end; p++) {
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        if (*p == '_') {
+            continue;
+        }
+#endif
+        buffer[buf_idx++] = *p;
     }
-
     buffer[buf_idx] = '\0';
 
-    errno = 0;
-    char* endptr;
-    result = strtod(buffer, &endptr);
+    /* On overflow strtod() returns infinity, on underflow zero or a subnormal:
+     * both are the values wanted here, so ERANGE is not an error. */
+    result = strtod(buffer, NULL);
 
-    if (errno == ERANGE) {
-        return result; /* Infinity or underflow to zero */
+    if (buffer != stack_buffer) {
+        free(buffer);
     }
 
-    return result;
-#else
-    /* No underscores, can use buffer directly */
-    size_t len = end - start;
-    char buffer[512];
-
-    if (len >= sizeof(buffer)) {
-        return NAN;
-    }
-
-    memcpy(buffer, start, len);
-    buffer[len] = '\0';
-
-    errno = 0;
-    char* endptr;
-    result = strtod(buffer, &endptr);
-
-    if (errno == ERANGE) {
-        return result; /* Infinity or underflow to zero */
-    }
-
-    return result;
-#endif
+    *out = result;
+    return true;
 }
 
 /**
@@ -1000,7 +989,10 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     } else if (has_decimal_point || has_exponent) {
         /* Double */
         value->type = EDN_TYPE_FLOAT;
-        value->as.floating = parse_double_from_buffer(start, digits_end);
+        if (!parse_double_from_buffer(start, digits_end, &value->as.floating)) {
+            set_number_error(parser, start, "Out of memory");
+            return NULL;
+        }
     } else {
         /* Try to fit in int64 */
         int64_t num;
