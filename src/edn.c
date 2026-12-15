@@ -923,16 +923,38 @@ bool edn_number_as_double(const edn_value_t* value, double* out) {
         case EDN_TYPE_BIGDEC:
             /* Convert BigDecimal string to double (may lose precision) */
             {
-                /* Use standard strtod for conversion */
-                char buffer[512];
+                /* strtod() needs a NUL-terminated copy of the text, without the
+                 * underscores the experimental extension allows. Text too long
+                 * for the stack buffer is copied to the heap. */
+                char stack_buffer[512];
+                char* buffer = stack_buffer;
+                const char* decimal = value->as.bigdec.decimal;
                 size_t len = value->as.bigdec.length;
-                if (len >= sizeof(buffer)) {
-                    len = sizeof(buffer) - 1;
+
+                if (len >= sizeof(stack_buffer)) {
+                    buffer = malloc(len + 1);
+                    if (!buffer) {
+                        return false;
+                    }
                 }
-                memcpy(buffer, value->as.bigdec.decimal, len);
-                buffer[len] = '\0';
+
+                size_t buf_idx = 0;
+                for (size_t i = 0; i < len; i++) {
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+                    if (decimal[i] == '_') {
+                        continue;
+                    }
+#endif
+                    buffer[buf_idx++] = decimal[i];
+                }
+                buffer[buf_idx] = '\0';
 
                 double result = strtod(buffer, NULL);
+
+                if (buffer != stack_buffer) {
+                    free(buffer);
+                }
+
                 *out = value->as.bigdec.negative ? -result : result;
                 return true;
             }
