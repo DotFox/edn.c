@@ -646,6 +646,23 @@ TEST(discard_nested_missing_value) {
     assert_uint_eq(result.error_end.offset, 7);
 }
 
+TEST(discard_then_unmatched_delimiter) {
+    /* Input: "#_ 1 ]" - after the discard there is no value, only a closing */
+    /* delimiter that nothing opened. It must not read as success without a value. */
+    edn_result_t result = edn_read("#_ 1 ]", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_UNMATCHED_DELIMITER);
+    assert_str_eq(result.error_message, "Unmatched closing delimiter ']'");
+    assert_uint_eq(result.error_start.offset, 5);
+    assert_uint_eq(result.error_end.offset, 6);
+
+    result = edn_read("#_ #_ 1 2 )", 0);
+    assert(result.value == NULL);
+    assert(result.error == EDN_ERROR_UNMATCHED_DELIMITER);
+    assert_str_eq(result.error_message, "Unmatched closing delimiter ')'");
+    assert_uint_eq(result.error_start.offset, 10);
+}
+
 TEST(discard_nested_partial_missing_value) {
     /* Input: "[1 #_#_2]" - nested discard, outer discard missing value */
     /* Error should point to the first (outer) #_ at offset 3-5 */
@@ -865,6 +882,7 @@ int main(void) {
     RUN_TEST(discard_propagates_nested_error);
     RUN_TEST(discard_propagates_string_error);
     RUN_TEST(discard_nested_missing_value);
+    RUN_TEST(discard_then_unmatched_delimiter);
     RUN_TEST(discard_nested_partial_missing_value);
     RUN_TEST(discard_creates_odd_map_elements);
     RUN_TEST(discard_multiline_error_position);

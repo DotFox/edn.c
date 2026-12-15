@@ -52,6 +52,20 @@ static edn_error_position_t edn_error_position(const char* input, size_t length,
     return (edn_error_position_t) {offset, line, offset - line_start + 1};
 }
 
+static void edn_set_unmatched_delimiter_error(edn_parser_t* parser) {
+    char c = parser->current < parser->end ? *parser->current : '\0';
+    const char* msg;
+    if (c == ')') {
+        msg = "Unmatched closing delimiter ')'";
+    } else if (c == ']') {
+        msg = "Unmatched closing delimiter ']'";
+    } else {
+        msg = "Unmatched closing delimiter '}'";
+    }
+    edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER, msg, parser->current,
+                         parser->current + 1);
+}
+
 edn_result_t edn_read(const char* input, size_t length) {
     return edn_read_with_options(input, length, NULL);
 }
@@ -110,6 +124,15 @@ edn_result_t edn_read_with_options(const char* input, size_t length,
 
     bool reached_eof = false;
     result.value = edn_read_value_internal(&parser, &reached_eof);
+
+    /* A NULL value without an error means that the reader stopped at a closing
+     * delimiter. Inside a collection that ends the collection, but nothing is
+     * open here: the delimiter was reached through a form that raises the
+     * depth without being a collection, as in "#_ 1 ]". */
+    if (result.value == NULL && parser.error == EDN_OK) {
+        edn_set_unmatched_delimiter_error(&parser);
+    }
+
     result.error = parser.error;
     result.error_message = parser.error_message;
 
@@ -573,16 +596,7 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
             /* Closing delimiters: ), ], } */
             if (parser->depth == 0) {
                 /* Unmatched closing delimiter at top level */
-                const char* msg;
-                if (c == ')') {
-                    msg = "Unmatched closing delimiter ')'";
-                } else if (c == ']') {
-                    msg = "Unmatched closing delimiter ']'";
-                } else {
-                    msg = "Unmatched closing delimiter '}'";
-                }
-                edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER, msg, parser->current,
-                                     parser->current + 1);
+                edn_set_unmatched_delimiter_error(parser);
                 return NULL;
             }
             /* Inside collection - let collection parser handle it */

@@ -26,6 +26,10 @@ edn_value_t* edn_read_metadata(edn_parser_t* parser) {
     edn_value_t* meta_value = edn_read_value(parser);
     if (meta_value == NULL || parser->error != EDN_OK) {
         edn_leave_depth(parser);
+        if (parser->error == EDN_OK) {
+            edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX, "Expected metadata after '^'",
+                                 value_start, parser->current);
+        }
         return NULL;
     }
 
@@ -43,6 +47,11 @@ edn_value_t* edn_read_metadata(edn_parser_t* parser) {
     edn_value_t* form = edn_read_value(parser);
     if (form == NULL || parser->error != EDN_OK) {
         edn_leave_depth(parser);
+        if (parser->error == EDN_OK) {
+            edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX,
+                                 "Metadata must be followed by a value", value_start,
+                                 parser->current);
+        }
         return NULL;
     }
 
