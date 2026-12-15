@@ -772,13 +772,17 @@ edn_value_t* edn_parse_text_block(edn_parser_t* parser) {
         return NULL;
     }
 
+    size_t text_len = (size_t) (dst - result);
+
     value->type = EDN_TYPE_STRING;
     value->as.string.data = result;
-    edn_string_set_length(value, total_len);
+    edn_string_set_length(value, text_len);
     edn_string_set_has_escapes(value, any_escapes);
     value->as.string.decoded = result; /* Text blocks are already decoded */
-    value->as.string.decoded_length = (size_t) (dst - result);
+    value->as.string.decoded_length = text_len;
     value->arena = parser->arena;
+    value->source_start = value_start - parser->input;
+    value->source_end = parser->current - parser->input;
 
     return value;
 }

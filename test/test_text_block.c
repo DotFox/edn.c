@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 
 #include "../include/edn.h"
@@ -399,6 +400,95 @@ TEST(text_block_example_closing_own_line) {
     edn_free(result.value);
 }
 
+TEST(text_block_source_position) {
+    /* [1 """
+       hi
+       """ 2] */
+    edn_result_t result = edn_read("[1 \"\"\"\nhi\n\"\"\" 2]", 0);
+    assert(result.error == EDN_OK);
+
+    size_t start, end;
+    assert(edn_source_position(edn_vector_get(result.value, 1), &start, &end));
+    assert_uint_eq(start, 3);
+    assert_uint_eq(end, 13);
+
+    edn_free(result.value);
+}
+
+TEST(text_block_length_with_escaped_triple_quotes) {
+    /* Each \""" is four source bytes but three bytes of text */
+    edn_result_t result = edn_read("\"\"\"\nShe said \\\"\"\"Hello\\\"\"\"\n\"\"\"", 0);
+    assert(result.error == EDN_OK);
+
+    const char* expected = "She said \"\"\"Hello\"\"\"\n";
+    size_t len;
+    const char* str = edn_string_get(result.value, &len);
+    assert_uint_eq(len, strlen(expected));
+    assert_str_eq(str, expected);
+    /* The stored length must not cover bytes after the text */
+    assert_uint_eq(edn_string_get_length(result.value), strlen(expected));
+
+    edn_free(result.value);
+}
+
+TEST(text_block_length_with_long_blank_line) {
+    /* The second line holds only spaces, more of them than the common indentation */
+    edn_result_t result = edn_read("\"\"\"\n  a\n      \n  b\n  \"\"\"", 0);
+    assert(result.error == EDN_OK);
+
+    const char* expected = "a\n\nb\n";
+    size_t len;
+    const char* str = edn_string_get(result.value, &len);
+    assert_uint_eq(len, strlen(expected));
+    assert_str_eq(str, expected);
+    assert_uint_eq(edn_string_get_length(result.value), strlen(expected));
+
+    edn_free(result.value);
+}
+
+TEST(text_block_write_escapes_quotes_and_backslashes) {
+    /* """
+       say "hi" \ there
+       """ */
+    const char* content = "say \"hi\" \\ there\n";
+    edn_result_t result = edn_read("\"\"\"\nsay \"hi\" \\ there\n\"\"\"", 0);
+    assert(result.error == EDN_OK);
+    assert(edn_string_equals(result.value, content));
+
+    /* Written as an ordinary string: quotes and backslashes need escapes */
+    char* text = edn_write(result.value);
+    assert_str_eq(text, "\"say \\\"hi\\\" \\\\ there\n\"");
+
+    edn_result_t back = edn_read(text, 0);
+    assert(back.error == EDN_OK);
+    assert(edn_string_equals(back.value, content));
+
+    edn_free(back.value);
+    free(text);
+    edn_free(result.value);
+}
+
+TEST(text_block_write_escaped_triple_quotes) {
+    const char* content = "She said \"\"\"Hello\"\"\"\n";
+    edn_result_t result = edn_read("\"\"\"\nShe said \\\"\"\"Hello\\\"\"\"\n\"\"\"", 0);
+    assert(result.error == EDN_OK);
+
+    size_t text_len = 0;
+    char* text = edn_write_string(result.value, NULL, &text_len);
+    assert(text != NULL);
+    /* No bytes from beyond the text, in particular no NUL, in the output */
+    assert_uint_eq(text_len, strlen(text));
+    assert_str_eq(text, "\"She said \\\"\\\"\\\"Hello\\\"\\\"\\\"\n\"");
+
+    edn_result_t back = edn_read(text, text_len);
+    assert(back.error == EDN_OK);
+    assert(edn_string_equals(back.value, content));
+
+    edn_free(back.value);
+    free(text);
+    edn_free(result.value);
+}
+
 #else
 
 TEST(text_block_disabled) {
@@ -434,6 +524,11 @@ int main(void) {
     RUN_TEST(text_block_sql_example);
     RUN_TEST(text_block_example_closing_same_line);
     RUN_TEST(text_block_example_closing_own_line);
+    RUN_TEST(text_block_source_position);
+    RUN_TEST(text_block_length_with_escaped_triple_quotes);
+    RUN_TEST(text_block_length_with_long_blank_line);
+    RUN_TEST(text_block_write_escapes_quotes_and_backslashes);
+    RUN_TEST(text_block_write_escaped_triple_quotes);
 
     printf("\nAll text block tests passed!\n");
 #else
