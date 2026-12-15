@@ -1,0 +1,215 @@
+================
+ edn_vector_get
+================
+
+-------------------------------------------------
+ access EDN lists, vectors, sets and maps
+-------------------------------------------------
+
+:Manual section: 3
+:Manual group: EDN.C Manual
+:Version: edn.c
+:Date: 2026-12-15
+
+Synopsis
+========
+
+.. code-block:: c
+
+   #include <edn.h>
+
+   size_t edn_list_count(const edn_value_t *value);
+   edn_value_t *edn_list_get(const edn_value_t *value, size_t index);
+
+   size_t edn_vector_count(const edn_value_t *value);
+   edn_value_t *edn_vector_get(const edn_value_t *value, size_t index);
+
+   size_t edn_set_count(const edn_value_t *value);
+   edn_value_t *edn_set_get(const edn_value_t *value, size_t index);
+   bool edn_set_contains(const edn_value_t *value,
+                         const edn_value_t *element);
+
+   size_t edn_map_count(const edn_value_t *value);
+   edn_value_t *edn_map_get_key(const edn_value_t *value, size_t index);
+   edn_value_t *edn_map_get_value(const edn_value_t *value, size_t index);
+   edn_value_t *edn_map_lookup(const edn_value_t *value,
+                               const edn_value_t *key);
+   bool edn_map_contains_key(const edn_value_t *value,
+                             const edn_value_t *key);
+
+   edn_value_t *edn_map_get_keyword(const edn_value_t *map,
+                                    const char *keyword);
+   edn_value_t *edn_map_get_namespaced_keyword(const edn_value_t *map,
+                                               const char *ns,
+                                               const char *name);
+   edn_value_t *edn_map_get_string_key(const edn_value_t *map,
+                                       const char *key);
+
+Description
+===========
+
+Each function works on one collection type only. Called with a value of
+another type, for example ``edn_vector_count()`` with a list, it behaves as
+if the collection were empty.
+
+The returned values belong to the tree of the collection. They stay valid
+until the tree is freed and must not be passed to ``edn_free()``.
+
+Counting and indexing
+---------------------
+
+``edn_list_count()``, ``edn_vector_count()``, ``edn_set_count()`` and
+``edn_map_count()`` return the number of elements. For a map this is the
+number of key and value pairs.
+
+``edn_list_get()``, ``edn_vector_get()`` and ``edn_set_get()`` return the
+element at ``index``, counting from 0. ``edn_map_get_key()`` and
+``edn_map_get_value()`` return the key and the value of the pair at
+``index``. All of them take constant time, including for lists.
+
+Sets and maps are unordered collections, and the index only serves to
+iterate over them. Elements are stored in the order in which they were read.
+
+Lookup
+------
+
+``edn_set_contains()`` tells whether a set has an element equal to
+``element``. ``edn_map_lookup()`` returns the value stored under a key equal
+to ``key``, and ``edn_map_contains_key()`` tells whether there is one. The
+element or key may come from any value tree, for example from a separate
+call to ``edn_read()``.
+
+Three functions look up common kinds of map keys without a key value:
+
+``edn_map_get_keyword()``
+   Looks up the keyword without a namespace whose name is ``keyword``, given
+   without the leading ``:``. The whole string is the name: a ``/`` in it
+   does not separate a namespace.
+
+``edn_map_get_namespaced_keyword()``
+   Looks up the keyword with namespace ``ns`` and name ``name``. For example,
+   ``"db"`` and ``"id"`` find ``:db/id``.
+
+``edn_map_get_string_key()``
+   Looks up the string key whose decoded contents equal ``key``.
+
+Collections with up to 16 elements are searched linearly. For larger ones a
+hash index is built on the first lookup and kept in the tree. Collections
+that contain external values are always searched linearly, and so is
+``edn_map_get_string_key()``.
+
+Equality
+--------
+
+Lookups, and the reader when it checks sets and maps for duplicates, compare
+values as follows:
+
+- Values of different types are not equal, with one exception: a list and a
+  vector are equal if they have equal elements in the same order.
+- Numbers are equal only if they have the same type: ``1``, ``1.0`` and
+  ``1N`` are three different values.
+- Floats compare by value, except that ``##NaN`` equals ``##NaN``. ``0.0``
+  equals ``-0.0``.
+- Big integers and big decimals are compared as text: ``1.0M`` and ``1.00M``
+  are different.
+- Strings are compared as they were written in the input, before escape
+  sequences are decoded: a string with the escape ``\t`` differs from one
+  with a literal tab character. A string read from a text block is compared
+  by its resulting text. ``edn_map_get_string_key()`` and
+  ``edn_string_equals()`` compare decoded contents instead.
+- Symbols and keywords are equal if namespace and name are equal.
+- Sets are equal if they have equal elements, and maps if they have equal
+  entries, in any order.
+- Tagged literals are equal if tag and value are equal.
+- External values are compared as described in
+  **edn_external_create**\ (3).
+- Metadata is ignored.
+
+Values nested more than 100 levels deep are never considered equal.
+
+Return value
+============
+
+The count functions return the number of elements, or 0 if ``value`` is
+``NULL`` or of another type.
+
+The functions that return a value return ``NULL`` if there is no such
+element: ``index`` is out of range, no key matches, an argument is
+``NULL``, or the collection is of another type.
+
+``edn_set_contains()`` and ``edn_map_contains_key()`` return ``true`` if a
+matching element or key exists, and ``false`` otherwise.
+
+Notes
+=====
+
+A ``NULL`` return from a lookup means that the key is absent. A key that is
+present with the value ``nil`` yields a non-``NULL`` value of type
+``EDN_TYPE_NIL``. Because ``edn_type()`` returns ``EDN_TYPE_NIL`` for a
+``NULL`` pointer as well, compare the pointer with ``NULL`` to tell the two
+cases apart.
+
+Examples
+========
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+   #include <stdlib.h>
+
+   int main(void)
+   {
+       const char *input =
+           "{:id 7 :tags #{:a :b} :db/pos (1.5 2.5) \"note\" nil}";
+       edn_result_t r = edn_read(input, 0);
+       if (r.error != EDN_OK)
+           return 1;
+       const edn_value_t *map = r.value;
+
+       for (size_t i = 0; i < edn_map_count(map); i++) {
+           char *key = edn_write(edn_map_get_key(map, i));
+           char *value = edn_write(edn_map_get_value(map, i));
+           if (key != NULL && value != NULL)
+               printf("%s => %s\n", key, value);
+           free(key);
+           free(value);
+       }
+
+       edn_result_t b = edn_read(":b", 0);
+       const edn_value_t *tags = edn_map_get_keyword(map, "tags");
+       printf("tags has :b: %s\n",
+              edn_set_contains(tags, b.value) ? "yes" : "no");
+       edn_free(b.value);
+
+       const edn_value_t *pos =
+           edn_map_get_namespaced_keyword(map, "db", "pos");
+       printf("pos has %zu elements\n", edn_list_count(pos));
+
+       const edn_value_t *note = edn_map_get_string_key(map, "note");
+       const edn_value_t *none = edn_map_get_keyword(map, "none");
+       printf("note: %s, none: %s\n",
+              edn_is_nil(note) ? "nil" : "other",
+              none == NULL ? "absent" : "present");
+
+       edn_free(r.value);
+       return 0;
+   }
+
+This prints:
+
+.. code-block:: text
+
+   :id => 7
+   :tags => #{:a :b}
+   :db/pos => (1.5 2.5)
+   "note" => nil
+   tags has :b: yes
+   pos has 2 elements
+   note: nil, none: absent
+
+See also
+========
+
+**edn**\ (3), **edn_type**\ (3), **edn_string_get**\ (3),
+**edn_external_create**\ (3)

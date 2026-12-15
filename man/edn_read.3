@@ -1,0 +1,329 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_read" "3" "2026-12-15" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_read \- read an EDN value from a buffer
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+edn_result_t edn_read(const char *input, size_t length);
+edn_result_t edn_read_with_options(const char *input, size_t length,
+                                   const edn_parse_options_t *options);
+void edn_free(edn_value_t *value);
+bool edn_source_position(const edn_value_t *value,
+                         size_t *start, size_t *end);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+\fBedn_read()\fP parses one EDN value from \fBinput\fP and returns it together
+with error information. \fBedn_read_with_options()\fP does the same with
+non\-default settings; passing \fBNULL\fP for \fBoptions\fP is equivalent to
+\fBedn_read()\fP\&.
+.INDENT 0.0
+.TP
+.B \fBinput\fP
+The text to parse, encoded as UTF\-8. The reader does not copy it, and
+values keep pointing into it: it must stay valid and unmodified until the
+result is freed.
+.TP
+.B \fBlength\fP
+Number of bytes to parse. If it is \fB0\fP the input must be NUL\-terminated
+and its length is taken with \fBstrlen()\fP\&. Otherwise the input does not
+need a terminator.
+.UNINDENT
+.sp
+Only the first value in the input is read. Whatever follows it is not
+examined, so \fB1 2\fP reads as \fB1\fP\&. To read several values from one buffer,
+see Examples\&.
+.SS Result
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+typedef struct {
+    size_t offset;
+    size_t line;
+    size_t column;
+} edn_error_position_t;
+
+typedef struct {
+    edn_value_t *value;
+    edn_error_t error;
+    edn_error_position_t error_start;
+    edn_error_position_t error_end;
+    const char *error_message;
+} edn_result_t;
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+On success \fBerror\fP is \fBEDN_OK\fP, \fBerror_message\fP is \fBNULL\fP and
+\fBvalue\fP is the parsed value.
+.sp
+On failure \fBvalue\fP is \fBNULL\fP, \fBerror\fP is one of the codes listed under
+Errors and \fBerror_message\fP describes the problem in English. The message
+has static storage duration and must not be freed. \fBerror_start\fP and
+\fBerror_end\fP delimit the offending input: \fBerror_start\fP is its first byte
+and \fBerror_end\fP is one past its last byte.
+.sp
+In a position, \fBoffset\fP is a byte offset from the start of the input,
+starting at 0. \fBline\fP and \fBcolumn\fP start at 1. \fBcolumn\fP counts bytes,
+not characters, and only a line feed starts a new line.
+.SS Options
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+typedef struct {
+    size_t struct_size;
+    edn_reader_registry_t *reader_registry;
+    edn_value_t *eof_value;
+    edn_default_reader_mode_t default_reader_mode;
+    size_t max_depth;
+} edn_parse_options_t;
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Initialize the structure to zero, set \fBstruct_size\fP and then the fields
+that should differ from the defaults.
+.INDENT 0.0
+.TP
+.B \fBstruct_size\fP
+Must be \fBsizeof(edn_parse_options_t)\fP\&. Fields that lie beyond
+\fBstruct_size\fP are not read and keep their defaults, which lets programs
+compiled against an older header work with a newer library. A value of 0
+is treated as the full size.
+.TP
+.B \fBreader_registry\fP
+Custom readers for tagged literals, or \fBNULL\fP\&. See
+\fBedn_reader_register\fP(3).
+.TP
+.B \fBeof_value\fP
+Value to return when the input contains no value at all: it is empty or
+consists only of whitespace, comments and discarded forms. The result then
+has \fBerror\fP set to \fBEDN_OK\fP and \fBvalue\fP set to this very pointer, not
+to a copy. Without it, such input fails with \fBEDN_ERROR_UNEXPECTED_EOF\fP\&.
+Input that ends in the middle of a form is an error in both cases. The
+value still belongs to the caller, typically to another result: do not
+free it through the result that returned it.
+.TP
+.B \fBdefault_reader_mode\fP
+What to do with a tagged literal that has no registered reader. The
+default is \fBEDN_DEFAULT_READER_PASSTHROUGH\fP\&. See
+\fBedn_reader_register\fP(3).
+.TP
+.B \fBmax_depth\fP
+Maximum nesting depth. \fB0\fP selects the default of 1024. Each open list,
+vector, map and set counts as one level, and so does each tagged literal,
+each \fB#_\fP discard and each metadata form while its value is being read.
+Deeper input fails with \fBEDN_ERROR_MAX_DEPTH_EXCEEDED\fP\&.
+.UNINDENT
+.SS edn_free()
+.sp
+Frees a value returned by the reader together with everything it contains.
+\fBvalue\fP may be \fBNULL\fP\&.
+.sp
+All values of one parse share one allocation, so freeing any of them
+releases the whole tree. Call \fBedn_free()\fP exactly once per successful
+parse, on \fBresult.value\fP, and never on a value obtained from an accessor.
+.SS edn_source_position()
+.sp
+Stores the byte range of the input that \fBvalue\fP was parsed from: \fBstart\fP
+is the offset of its first byte and \fBend\fP is one past its last byte. Either
+pointer may be \fBNULL\fP\&. For a collection the range runs from the opening to
+the closing delimiter. For a tagged literal, and for a value produced from
+one by a custom reader, it runs from the \fB#\fP to the end of the tagged
+value.
+.SH Return value
+.sp
+\fBedn_read()\fP and \fBedn_read_with_options()\fP return an \fBedn_result_t\fP as
+described above.
+.sp
+\fBedn_source_position()\fP returns \fBtrue\fP, or \fBfalse\fP if \fBvalue\fP is
+\fBNULL\fP\&.
+.SH Errors
+.INDENT 0.0
+.TP
+.B \fBEDN_ERROR_INVALID_SYNTAX\fP
+\fBinput\fP is \fBNULL\fP; an invalid symbol or keyword; a map with an odd
+number of forms; a malformed tag; a symbolic value other than \fB##Inf\fP,
+\fB##\-Inf\fP and \fB##NaN\fP; a custom reader that reported an error, in which
+case \fBerror_message\fP is the reader\(aqs message. With the Clojure
+extension also malformed metadata, see \fBedn_value_meta\fP(3), and a
+malformed namespaced map.
+.TP
+.B \fBEDN_ERROR_UNEXPECTED_EOF\fP
+The input contains no value, or ends right after a tag, a \fB#\fP or a
+\fB#_\fP\&.
+.TP
+.B \fBEDN_ERROR_UNTERMINATED_COLLECTION\fP
+The input ends inside a collection.
+.TP
+.B \fBEDN_ERROR_OUT_OF_MEMORY\fP
+An allocation failed.
+.TP
+.B \fBEDN_ERROR_INVALID_NUMBER\fP
+A malformed number, including a number directly followed by a character
+that cannot end it, as in \fB12abc\fP\&.
+.TP
+.B \fBEDN_ERROR_INVALID_STRING\fP
+An unterminated string or an escape sequence that is not supported.
+.TP
+.B \fBEDN_ERROR_INVALID_CHARACTER\fP
+A malformed character literal.
+.TP
+.B \fBEDN_ERROR_INVALID_DISCARD\fP
+\fB#_\fP directly followed by a closing delimiter.
+.TP
+.B \fBEDN_ERROR_UNMATCHED_DELIMITER\fP
+A closing delimiter outside any collection, or of the wrong kind for the
+collection it closes.
+.TP
+.B \fBEDN_ERROR_UNKNOWN_TAG\fP
+A tag has no reader and \fBdefault_reader_mode\fP is
+\fBEDN_DEFAULT_READER_ERROR\fP\&.
+.TP
+.B \fBEDN_ERROR_DUPLICATE_KEY\fP, \fBEDN_ERROR_DUPLICATE_ELEMENT\fP
+A map has two equal keys, or a set has two equal elements. The error
+range covers the whole collection. Equality is described in
+\fBedn_vector_get\fP(3).
+.TP
+.B \fBEDN_ERROR_MAX_DEPTH_EXCEEDED\fP
+The input nests deeper than \fBmax_depth\fP\&.
+.UNINDENT
+.SH Examples
+.sp
+Report a syntax error with its position:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+int main(void)
+{
+    const char *input = \(dq{:a 1\en :b [2 3}\(dq;
+    edn_result_t r = edn_read(input, 0);
+    if (r.error != EDN_OK) {
+        printf(\(dqline %zu, column %zu: %s\en\(dq, r.error_start.line,
+               r.error_start.column, r.error_message);
+        printf(\(dqbytes %zu to %zu\en\(dq, r.error_start.offset,
+               r.error_end.offset);
+        return 1;
+    }
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+line 2, column 5: Mismatched closing delimiter in vector
+bytes 10 to 15
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Read every value in a buffer. \fBeof_value\fP marks the end of the input, and
+\fBedn_source_position()\fP tells where the next value starts:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    const char *input = \(dq1 [2 3] ; comment\en :four\(dq;
+    edn_result_t eof = edn_read(\(dq:eof\(dq, 0);
+    edn_parse_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.eof_value = eof.value;
+
+    for (;;) {
+        edn_result_t r = edn_read_with_options(input, 0, &opts);
+        if (r.error != EDN_OK) {
+            fprintf(stderr, \(dqerror: %s\en\(dq, r.error_message);
+            break;
+        }
+        if (r.value == eof.value)
+            break;
+
+        char *text = edn_write(r.value);
+        if (text != NULL)
+            puts(text);
+        free(text);
+
+        size_t end;
+        edn_source_position(r.value, NULL, &end);
+        input += end;
+        edn_free(r.value);
+    }
+
+    edn_free(eof.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+1
+[2 3]
+:four
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_type\fP(3), \fBedn_reader_register\fP(3),
+\fBedn_write\fP(3), \fBedn\fP(5)
+.\" End of generated man page.

@@ -1,0 +1,200 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_int64_get" "3" "2026-12-15" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_int64_get \- get the contents of EDN numbers
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+bool edn_int64_get(const edn_value_t *value, int64_t *out);
+bool edn_double_get(const edn_value_t *value, double *out);
+bool edn_number_as_double(const edn_value_t *value, double *out);
+
+const char *edn_bigint_get(const edn_value_t *value, size_t *length,
+                           bool *negative, uint8_t *radix);
+const char *edn_bigdec_get(const edn_value_t *value, size_t *length,
+                           bool *negative);
+
+/* Only with the Clojure extension: */
+bool edn_ratio_get(const edn_value_t *value, int64_t *numerator,
+                   int64_t *denominator);
+bool edn_bigratio_get(const edn_value_t *value, const char **numerator,
+                      size_t *numer_length, bool *numer_negative,
+                      const char **denominator, size_t *denom_length);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+EDN numbers are read into one of six types, see \fBedn_type\fP(3). Each
+function below reads exactly one of them and performs no conversion, except
+\fBedn_number_as_double()\fP\&. The number syntax is described in \fBedn\fP(5).
+.INDENT 0.0
+.TP
+.B \fBedn_int64_get()\fP
+Stores the value of an \fBEDN_TYPE_INT\fP in \fB*out\fP\&.
+.TP
+.B \fBedn_double_get()\fP
+Stores the value of an \fBEDN_TYPE_FLOAT\fP in \fB*out\fP\&. It fails for an
+integer such as \fB1\fP\&.
+.TP
+.B \fBedn_number_as_double()\fP
+Converts an \fBEDN_TYPE_INT\fP, \fBEDN_TYPE_BIGINT\fP, \fBEDN_TYPE_FLOAT\fP,
+\fBEDN_TYPE_BIGDEC\fP or \fBEDN_TYPE_RATIO\fP to a \fBdouble\fP and stores it in
+\fB*out\fP\&. The result is the nearest representable value at best: large
+and precise numbers lose precision. \fBEDN_TYPE_BIGRATIO\fP is not
+converted.
+.TP
+.B \fBedn_bigint_get()\fP
+Returns the digits of an \fBEDN_TYPE_BIGINT\fP, for use with an arbitrary
+precision library. The digits are the magnitude only: there is no sign, no
+radix prefix and no \fBN\fP suffix. \fB*length\fP receives the number of
+digits, \fB*negative\fP the sign and \fB*radix\fP the base the digits are
+written in. The base is 10 unless the literal used the hexadecimal, octal
+or radix notation of the Clojure extension, in which case it is 16, 8 or
+the given radix. Any of the three output pointers may be \fBNULL\fP\&.
+.TP
+.B \fBedn_bigdec_get()\fP
+Returns the text of an \fBEDN_TYPE_BIGDEC\fP as it was written, without the
+sign and without the \fBM\fP suffix, for example \fB1.50\fP or \fB2.5e3\fP\&.
+\fB*length\fP receives its length and \fB*negative\fP the sign. Either output
+pointer may be \fBNULL\fP\&.
+.TP
+.B \fBedn_ratio_get()\fP
+Stores the numerator and denominator of an \fBEDN_TYPE_RATIO\fP\&. Ratios are
+reduced to lowest terms by the reader, the denominator is positive and the
+sign is on the numerator: \fB3/6\fP yields 1 and 2. A ratio that reduces to
+a whole number is read as an integer instead, so \fB4/2\fP is the
+\fBEDN_TYPE_INT\fP 2. Either output pointer may be \fBNULL\fP\&.
+.TP
+.B \fBedn_bigratio_get()\fP
+Returns the numerator and denominator digits of an \fBEDN_TYPE_BIGRATIO\fP
+as they were written. They are not reduced. The numerator has no sign,
+which is stored in \fB*numer_negative\fP instead. Any output pointer may be
+\fBNULL\fP\&.
+.UNINDENT
+.sp
+The strings returned by \fBedn_bigint_get()\fP, \fBedn_bigdec_get()\fP and
+\fBedn_bigratio_get()\fP are not NUL\-terminated in general: always use the
+length. They normally point into the input buffer that was given to the
+reader, so that buffer must still be valid, and they become invalid when the
+value is freed.
+.SH Return value
+.sp
+\fBedn_int64_get()\fP, \fBedn_double_get()\fP, \fBedn_ratio_get()\fP and
+\fBedn_bigratio_get()\fP return \fBtrue\fP on success. They return \fBfalse\fP
+and store nothing if \fBvalue\fP is \fBNULL\fP or does not have the required
+type. \fBedn_int64_get()\fP and \fBedn_double_get()\fP also return \fBfalse\fP if
+\fBout\fP is \fBNULL\fP\&.
+.sp
+\fBedn_number_as_double()\fP returns \fBtrue\fP on success and \fBfalse\fP if
+\fBvalue\fP is \fBNULL\fP or not of a convertible type, or if \fBout\fP is
+\fBNULL\fP\&. For a very long big decimal it can also fail because memory
+cannot be allocated.
+.sp
+\fBedn_bigint_get()\fP and \fBedn_bigdec_get()\fP return a pointer to the
+digits. If \fBvalue\fP is \fBNULL\fP or does not have the required type they
+return \fBNULL\fP and set \fB*length\fP to 0, \fB*negative\fP to \fBfalse\fP and
+\fB*radix\fP to 10.
+.SH Examples
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <inttypes.h>
+#include <stdio.h>
+
+int main(void)
+{
+    const char *input =
+        \(dq[42 \-7N 123456789012345678901234567890 2.5 1.50M]\(dq;
+    edn_result_t r = edn_read(input, 0);
+    if (r.error != EDN_OK)
+        return 1;
+
+    for (size_t i = 0; i < edn_vector_count(r.value); i++) {
+        const edn_value_t *v = edn_vector_get(r.value, i);
+        int64_t n;
+        double d;
+        size_t len;
+        bool negative;
+        const char *digits;
+
+        if (edn_int64_get(v, &n))
+            printf(\(dqint     %\(dq PRId64 \(dq\en\(dq, n);
+        else if (edn_double_get(v, &d))
+            printf(\(dqfloat   %g\en\(dq, d);
+        else if ((digits = edn_bigint_get(v, &len, &negative, NULL)))
+            printf(\(dqbigint  %s%.*s\en\(dq, negative ? \(dq\-\(dq : \(dq\(dq, (int) len,
+                   digits);
+        else if ((digits = edn_bigdec_get(v, &len, &negative)))
+            printf(\(dqbigdec  %s%.*s\en\(dq, negative ? \(dq\-\(dq : \(dq\(dq, (int) len,
+                   digits);
+
+        if (edn_number_as_double(v, &d))
+            printf(\(dq        as double: %g\en\(dq, d);
+    }
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+int     42
+        as double: 42
+bigint  \-7
+        as double: \-7
+bigint  123456789012345678901234567890
+        as double: 1.23457e+29
+float   2.5
+        as double: 2.5
+bigdec  1.50
+        as double: 1.5
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_type\fP(3), \fBedn\fP(5)
+.\" End of generated man page.

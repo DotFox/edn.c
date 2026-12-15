@@ -1,0 +1,269 @@
+=====
+ edn
+=====
+
+-------------------------------------
+ EDN reader and writer library for C
+-------------------------------------
+
+:Manual section: 3
+:Manual group: EDN.C Manual
+:Version: edn.c
+:Date: 2026-12-14
+
+Synopsis
+========
+
+.. code-block:: c
+
+   #include <edn.h>
+
+Compile and link with the flags reported by ``pkg-config``:
+
+.. code-block:: sh
+
+   cc prog.c $(pkg-config --cflags --libs edn)
+
+Description
+===========
+
+edn.c reads and writes EDN (Extensible Data Notation), the data format used by
+Clojure. It has three parts:
+
+Reader
+   ``edn_read()`` parses a UTF-8 buffer into a tree of ``edn_value_t`` values.
+   Accessor functions return the type of a value, its scalar contents and the
+   elements of collections. The tree cannot be modified.
+
+Writer
+   ``edn_write()`` and related functions serialize a value tree back to EDN
+   text.
+
+Streaming emitter
+   The ``edn_emit_*()`` functions produce EDN text directly from a sequence of
+   calls, without a value tree.
+
+The syntax accepted by the reader is described in **edn**\ (5).
+
+Memory
+------
+
+Every value of one parse lives in a single allocation arena that belongs to
+the tree. Call ``edn_free()`` once, on the value returned by the reader, to
+release all of it. Values returned by accessors are part of the tree: they
+stay valid until the tree is freed and must not be freed separately.
+
+The reader does not copy its input. Strings are decoded from it on first
+access, and the names of symbols, keywords and tags as well as the digits of
+big numbers are returned as pointers into it. Keep the input buffer alive and
+unmodified until the tree is freed.
+
+Manual pages
+============
+
+**edn_read**\ (3)
+   Reading a value, error reporting, parse options, freeing.
+
+**edn_type**\ (3)
+   Value types, type predicates, booleans.
+
+**edn_int64_get**\ (3)
+   Integers, floats, big integers, big decimals, ratios.
+
+**edn_string_get**\ (3)
+   Strings, characters, symbols, keywords.
+
+**edn_vector_get**\ (3)
+   Lists, vectors, sets, maps, lookup and equality.
+
+**edn_reader_register**\ (3)
+   Tagged literals and custom readers.
+
+**edn_external_create**\ (3)
+   Wrapping C data in a value from a custom reader.
+
+**edn_value_meta**\ (3)
+   Metadata.
+
+**edn_write**\ (3)
+   Serializing a value tree.
+
+**edn_emitter_create**\ (3)
+   Streaming emitter.
+
+**edn**\ (5)
+   Syntax accepted by the reader.
+
+Optional features
+=================
+
+Two feature sets are selected when the library is built. Both are disabled by
+default.
+
+Clojure extension
+   Built with ``make CLOJURE_EXTENSION=1`` or the CMake option
+   ``EDN_ENABLE_CLOJURE_EXTENSION``. Adds ratios, hexadecimal, octal and
+   arbitrary-radix integers, more string escapes and character names,
+   namespaced map syntax and metadata. It also adds the functions
+   ``edn_ratio_get()``, ``edn_bigratio_get()``, ``edn_value_meta()``,
+   ``edn_value_has_meta()``, ``edn_emit_bigint()``, ``edn_emit_bigratio()``,
+   ``edn_emit_bigdecimal()`` and ``edn_emit_meta()``.
+
+Experimental extension
+   Built with ``make EXPERIMENTAL_EXTENSION=1`` or the CMake option
+   ``EDN_ENABLE_EXPERIMENTAL_EXTENSION``. Adds text blocks, underscores in
+   numeric literals and character literals above U+FFFF.
+
+``make ALL=1`` enables both.
+
+The feature sets change the header as well as the library: with the Clojure
+extension ``edn_type_t`` gains two enumerators, which shifts the numeric
+values of the ones after them. A program must therefore be compiled with the
+same settings as the library it links to. ``make install`` records the
+settings in the installed ``edn.h``, so programs using the installed header
+need no extra flags. When using the header from the source tree, define
+``EDN_ENABLE_CLOJURE_EXTENSION`` and ``EDN_ENABLE_EXPERIMENTAL_EXTENSION``
+exactly as they were defined for the library.
+
+Error codes
+===========
+
+The reader reports errors in ``edn_result_t``, see **edn_read**\ (3). The
+writer and the emitter return ``0`` on success and a negated ``edn_error_t``
+value, for example ``-EDN_ERROR_INVALID_ARGUMENT``, on failure.
+
+``EDN_OK``
+   Success. Its value is ``0``.
+
+``EDN_ERROR_INVALID_SYNTAX``
+   Input that is not valid EDN and has no more specific code.
+
+``EDN_ERROR_UNEXPECTED_EOF``
+   The input ended where a value was expected.
+
+``EDN_ERROR_UNTERMINATED_COLLECTION``
+   The input ended inside a list, vector, map or set.
+
+``EDN_ERROR_OUT_OF_MEMORY``
+   An allocation failed.
+
+``EDN_ERROR_INVALID_NUMBER``
+   Malformed number.
+
+``EDN_ERROR_INVALID_STRING``
+   Malformed string.
+
+``EDN_ERROR_INVALID_CHARACTER``
+   Malformed character literal.
+
+``EDN_ERROR_INVALID_DISCARD``
+   ``#_`` with nothing to discard.
+
+``EDN_ERROR_UNMATCHED_DELIMITER``
+   A closing delimiter with no matching opening delimiter.
+
+``EDN_ERROR_UNKNOWN_TAG``
+   A tag with no registered reader, when the parse options ask for an error.
+
+``EDN_ERROR_DUPLICATE_KEY``
+   A map with two equal keys.
+
+``EDN_ERROR_DUPLICATE_ELEMENT``
+   A set with two equal elements.
+
+``EDN_ERROR_MAX_DEPTH_EXCEEDED``
+   Nesting deeper than the configured limit.
+
+``EDN_ERROR_UNSUPPORTED_TYPE``
+   The writer cannot serialize the value.
+
+``EDN_ERROR_INVALID_ARGUMENT``
+   An invalid argument was passed to the writer or the emitter.
+
+``EDN_ERROR_IO_FAILURE``
+   Writing to a ``FILE`` failed.
+
+``EDN_ERROR_INVALID_STATE``
+   The emitter was called in an order it does not allow.
+
+Thread safety
+=============
+
+The reader keeps no global state, so different threads may parse different
+inputs at the same time.
+
+A value tree must not be used by more than one thread at a time. Some
+accessors store results in the tree on first use, for example
+``edn_string_get()`` and the map and set lookup functions, and this is not
+synchronized.
+
+A reader registry has no locking. It may be shared by threads that only parse
+with it, but must not be modified while another thread uses it.
+
+The registry of external types, see **edn_external_create**\ (3), is global
+to the process and protected by a lock.
+
+An emitter must be used by one thread at a time.
+
+Shared library on Windows
+=========================
+
+When linking against the library built as a DLL, define ``EDN_USING_SHARED``
+before including ``edn.h``, so that the functions are declared as imported.
+The macro has no effect on other systems.
+
+Examples
+========
+
+Read a map, access some of its values and write it back:
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+   #include <stdlib.h>
+
+   int main(void)
+   {
+       const char *input =
+           "{:name \"Alice\" :age 30 :langs [:c :clojure]}";
+       edn_result_t r = edn_read(input, 0);
+       if (r.error != EDN_OK) {
+           fprintf(stderr, "%zu:%zu: %s\n", r.error_start.line,
+                   r.error_start.column, r.error_message);
+           return 1;
+       }
+       const edn_value_t *map = r.value;
+
+       const char *name =
+           edn_string_get(edn_map_get_keyword(map, "name"), NULL);
+       int64_t age = 0;
+       edn_int64_get(edn_map_get_keyword(map, "age"), &age);
+       size_t langs = edn_vector_count(edn_map_get_keyword(map, "langs"));
+       if (name != NULL)
+           printf("%s is %lld and knows %zu languages\n", name,
+                  (long long) age, langs);
+
+       char *text = edn_write(map);
+       if (text != NULL)
+           puts(text);
+       free(text);
+
+       edn_free(r.value);
+       return 0;
+   }
+
+This prints:
+
+.. code-block:: text
+
+   Alice is 30 and knows 2 languages
+   {:name "Alice", :age 30, :langs [:c :clojure]}
+
+See also
+========
+
+**edn_read**\ (3), **edn_write**\ (3), **edn_emitter_create**\ (3),
+**edn**\ (5)
+
+The EDN specification: https://github.com/edn-format/edn

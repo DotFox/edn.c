@@ -1,0 +1,169 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_string_get" "3" "2026-12-14" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_string_get \- get strings, characters, symbols and keywords from EDN
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+const char *edn_string_get(const edn_value_t *value, size_t *length);
+bool edn_string_equals(const edn_value_t *value, const char *str);
+
+bool edn_character_get(const edn_value_t *value, uint32_t *out);
+
+bool edn_symbol_get(const edn_value_t *value,
+                    const char **ns, size_t *ns_length,
+                    const char **name, size_t *name_length);
+bool edn_keyword_get(const edn_value_t *value,
+                     const char **ns, size_t *ns_length,
+                     const char **name, size_t *name_length);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.SS Strings
+.sp
+\fBedn_string_get()\fP returns the contents of an \fBEDN_TYPE_STRING\fP with all
+escape sequences decoded, and stores the length in bytes in \fB*length\fP if
+\fBlength\fP is not \fBNULL\fP\&. The returned string is NUL\-terminated.
+.sp
+The string is decoded from the input buffer on the first call and kept in the
+value tree, so later calls return the same pointer. The pointer is valid
+until the tree is freed with \fBedn_free()\fP\&.
+.sp
+The length is needed for strings that contain a NUL byte, which can come from
+the input itself or, with the Clojure extension, from an escape such as
+\fB\eu0000\fP\&. The reader does not check that strings are valid UTF\-8.
+.sp
+\fBedn_string_equals()\fP compares the decoded contents of an
+\fBEDN_TYPE_STRING\fP with the NUL\-terminated string \fBstr\fP\&.
+.SS Characters
+.sp
+\fBedn_character_get()\fP stores the Unicode code point of an
+\fBEDN_TYPE_CHARACTER\fP in \fB*out\fP\&.
+.SS Symbols and keywords
+.sp
+\fBedn_symbol_get()\fP and \fBedn_keyword_get()\fP return the two parts of an
+\fBEDN_TYPE_SYMBOL\fP or \fBEDN_TYPE_KEYWORD\fP: the namespace before the first
+\fB/\fP and the name after it.
+.INDENT 0.0
+.TP
+.B \fBns\fP, \fBns_length\fP
+Receive the namespace and its length. For a symbol or keyword without a
+namespace they are set to \fBNULL\fP and 0. Either may be \fBNULL\fP\&.
+.TP
+.B \fBname\fP, \fBname_length\fP
+Receive the name and its length. \fBname\fP is required. \fBname_length\fP
+may be \fBNULL\fP, but the name cannot be used safely without it.
+.UNINDENT
+.sp
+The leading \fB:\fP of a keyword is not part of its namespace or name:
+\fB:db/id\fP has the namespace \fBdb\fP and the name \fBid\fP\&. Only the first \fB/\fP
+separates, so \fBa/b/c\fP has the namespace \fBa\fP and the name \fBb/c\fP\&. The
+symbol \fB/\fP has no namespace and the name \fB/\fP\&.
+.sp
+The returned strings are \fBnot\fP NUL\-terminated. They point into the input
+buffer that was given to the reader, where the name is followed by the rest
+of the input. Always use the lengths. The buffer must still be valid, and the
+pointers become invalid when the value is freed.
+.SH Return value
+.sp
+\fBedn_string_get()\fP returns the string. If \fBvalue\fP is \fBNULL\fP or not a
+string it returns \fBNULL\fP and sets \fB*length\fP to 0. It also returns
+\fBNULL\fP if memory for the decoded string cannot be allocated.
+.sp
+\fBedn_string_equals()\fP returns \fBtrue\fP if the contents are equal. It
+returns \fBfalse\fP if they differ, if \fBvalue\fP is \fBNULL\fP or not a string,
+or if \fBstr\fP is \fBNULL\fP\&.
+.sp
+\fBedn_character_get()\fP, \fBedn_symbol_get()\fP and \fBedn_keyword_get()\fP
+return \fBtrue\fP on success. They return \fBfalse\fP and store nothing if
+\fBvalue\fP is \fBNULL\fP or does not have the required type, or if \fBout\fP or
+\fBname\fP is \fBNULL\fP\&.
+.SH Examples
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+int main(void)
+{
+    const char *input =
+        \(dq{:user/name \e\(dqAda \e\e\e\(dqCountess\e\e\e\(dq Lovelace\e\(dq :initial \e\eA}\(dq;
+    edn_result_t r = edn_read(input, 0);
+    if (r.error != EDN_OK)
+        return 1;
+
+    const edn_value_t *key = edn_map_get_key(r.value, 0);
+    const char *ns, *name;
+    size_t ns_len, name_len;
+    if (edn_keyword_get(key, &ns, &ns_len, &name, &name_len))
+        printf(\(dqnamespace \(aq%.*s\(aq, name \(aq%.*s\(aq\en\(dq, (int) ns_len, ns,
+               (int) name_len, name);
+
+    size_t len;
+    const char *s = edn_string_get(edn_map_get_value(r.value, 0), &len);
+    if (s != NULL)
+        printf(\(dq%zu bytes: %s\en\(dq, len, s);
+
+    uint32_t c;
+    if (edn_character_get(edn_map_get_keyword(r.value, \(dqinitial\(dq), &c))
+        printf(\(dqU+%04X\en\(dq, (unsigned) c);
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+namespace \(aquser\(aq, name \(aqname\(aq
+23 bytes: Ada \(dqCountess\(dq Lovelace
+U+0041
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_type\fP(3), \fBedn_vector_get\fP(3), \fBedn\fP(5)
+.\" End of generated man page.

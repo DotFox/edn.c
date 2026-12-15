@@ -1,0 +1,333 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_write" "3" "2026-12-15" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_write \- serialize an EDN value tree to text
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+char *edn_write(const edn_value_t *value);
+char *edn_write_string(const edn_value_t *value,
+                       const edn_write_options_t *options,
+                       size_t *out_len);
+size_t edn_write_buffer(const edn_value_t *value, char *buf, size_t cap,
+                        const edn_write_options_t *options);
+int edn_write_file(const edn_value_t *value, FILE *fp,
+                   const edn_write_options_t *options);
+
+typedef int (*edn_writer_callback_fn)(const char *buf, size_t len,
+                                      void *ctx);
+int edn_write_stream(const edn_value_t *value,
+                     edn_writer_callback_fn cb, void *ctx,
+                     const edn_write_options_t *options);
+
+edn_writer_registry_t *edn_writer_registry_create(void);
+void edn_writer_registry_destroy(edn_writer_registry_t *registry);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+These functions write \fBvalue\fP and everything it contains as EDN text.
+They differ in where the text goes. In all of them \fBoptions\fP may be
+\fBNULL\fP for the defaults, and a \fBNULL\fP \fBvalue\fP is written as \fBnil\fP\&.
+.INDENT 0.0
+.TP
+.B \fBedn_write_string()\fP
+Returns the text as a newly allocated, NUL\-terminated string, which the
+caller releases with \fBfree()\fP\&. If \fBout_len\fP is not \fBNULL\fP it
+receives the length of the text, not counting the terminator.
+.TP
+.B \fBedn_write()\fP
+Is \fBedn_write_string()\fP with default options and no \fBout_len\fP\&.
+.TP
+.B \fBedn_write_buffer()\fP
+Writes into the caller\(aqs buffer \fBbuf\fP of \fBcap\fP bytes, in the manner
+of \fBsnprintf()\fP: at most \fBcap \- 1\fP bytes of text are stored, followed
+by a NUL byte, and the return value is the length of the complete text.
+A return value of \fBcap\fP or more means that the text was truncated. If
+\fBcap\fP is 0 nothing is stored and \fBbuf\fP may be \fBNULL\fP, which serves
+to measure the text.
+.TP
+.B \fBedn_write_file()\fP
+Writes the text to the stream \fBfp\fP\&. It does not flush the stream.
+.TP
+.B \fBedn_write_stream()\fP
+Passes the text piece by piece to the callback \fBcb\fP, along with
+\fBctx\fP\&. The callback receives \fBlen\fP bytes at \fBbuf\fP, which are not
+NUL\-terminated, and returns 0 to continue. Any other return value stops
+the writer; the callback is then not called again.
+.UNINDENT
+.SS Options
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+typedef struct {
+    size_t struct_size;
+    size_t indent;
+    bool sort_unordered;
+    bool emit_metadata;
+    bool escape_unicode;
+    bool newline_at_end;
+    edn_writer_registry_t *writer_registry;
+} edn_write_options_t;
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Initialize the structure to zero, set \fBstruct_size\fP and then the fields
+that should differ from the defaults.
+.INDENT 0.0
+.TP
+.B \fBstruct_size\fP
+Must be \fBsizeof(edn_write_options_t)\fP\&. A smaller value other than zero
+is rejected. If the field is left at zero the whole structure is ignored
+and the defaults are used.
+.TP
+.B \fBindent\fP
+If non\-zero, break collections over several lines as described under
+Output format\&. Only zero and non\-zero are distinguished; the number is
+not used as a width.
+.TP
+.B \fBsort_unordered\fP
+Write the entries of maps sorted by key and the elements of sets sorted,
+so that equal values always produce the same text. The order is that of
+the bytes of the written keys and elements. Without this option entries
+and elements are written in the order in which they are stored, which
+for parsed values is the order of the input.
+.TP
+.B \fBemit_metadata\fP
+Write metadata in front of the values that have it, see
+\fBedn_value_meta\fP(3). By default metadata is left out. The option
+requires a library built with the Clojure extension; otherwise writing
+fails with \fBEDN_ERROR_UNSUPPORTED_TYPE\fP\&.
+.TP
+.B \fBescape_unicode\fP
+In strings, write each non\-ASCII character up to U+FFFF as a \fB\euXXXX\fP
+escape. Characters above U+FFFF are still written as UTF\-8. Symbols,
+keywords and character literals are not affected. Such strings can only
+be read back by a library built with the Clojure extension.
+.TP
+.B \fBnewline_at_end\fP
+Write a line feed after the value.
+.TP
+.B \fBwriter_registry\fP
+Reserved; it is not used. \fBedn_writer_registry_create()\fP and
+\fBedn_writer_registry_destroy()\fP create and free the object this field
+points to, but a registry has no effect on the output yet.
+.UNINDENT
+.SS Output format
+.sp
+By default the text is compact: the elements of a collection are separated
+by one space, and the entries of a map by a comma and a space.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+{:a [1 2], :b 3}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+With \fBindent\fP, the first element of a collection stays on the line of the
+opening delimiter and every further element starts a new line, aligned with
+the first. A map has one entry per line and no commas. Collections with
+fewer than two elements stay on one line.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+{:a [1
+     2]
+ :b 3}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Values are written as follows:
+.INDENT 0.0
+.IP \(bu 2
+Integers in decimal. Big integers with the \fBN\fP suffix and big decimals
+with the \fBM\fP suffix, with their digits as they were read. With the
+Clojure extension a big integer keeps the hexadecimal, octal or radix
+notation it was read in.
+.IP \(bu 2
+Floats with the shortest digits that read back as the same value, always
+with a decimal point or an exponent: \fB1.0\fP, \fB0.1\fP, \fB1E21\fP,
+\fB1.5E\-7\fP\&. The special values are \fB##Inf\fP, \fB##\-Inf\fP and \fB##NaN\fP\&.
+.IP \(bu 2
+Characters as \fB\enewline\fP, \fB\ereturn\fP, \fB\espace\fP and \fB\etab\fP, as the
+character itself for other printable ASCII characters, and as \fB\euXXXX\fP
+for everything else. With the Clojure extension \fB\eformfeed\fP and
+\fB\ebackspace\fP are written by name as well.
+.IP \(bu 2
+Strings, symbols, keywords and tags with the bytes they had in the input.
+Escape sequences in strings are preserved as written, not decoded and
+encoded again. A string that was read from a text block is written as an
+ordinary string, with \fB\(dq\fP and \fB\e\fP escaped.
+.IP \(bu 2
+Maps that were read from namespaced map syntax as ordinary maps with full
+keys.
+.UNINDENT
+.SH Return value
+.sp
+\fBedn_write()\fP and \fBedn_write_string()\fP return the text, or \fBNULL\fP on
+failure, in which case \fB*out_len\fP is set to 0. The error code is not
+available.
+.sp
+\fBedn_write_buffer()\fP returns the length of the complete text, not counting
+the terminator, or \fB(size_t) \-1\fP on failure. After a failure the contents
+of \fBbuf\fP are unspecified and may lack a terminator.
+.sp
+\fBedn_write_file()\fP and \fBedn_write_stream()\fP return 0 on success and a
+negative number on failure: the negated error code, for example
+\fB\-EDN_ERROR_UNSUPPORTED_TYPE\fP\&. If the callback of \fBedn_write_stream()\fP
+returns a negative number, that number is returned unchanged; if it returns
+a positive number \fBn\fP, \fB\-n\fP is returned. Text written before a failure
+is not taken back.
+.sp
+\fBedn_writer_registry_create()\fP returns the registry, or \fBNULL\fP if memory
+cannot be allocated.
+.SH Errors
+.INDENT 0.0
+.TP
+.B \fBEDN_ERROR_INVALID_ARGUMENT\fP
+\fBcb\fP or \fBfp\fP is \fBNULL\fP, \fBbuf\fP is \fBNULL\fP while \fBcap\fP is not 0,
+or \fBstruct_size\fP is neither zero nor at least the size of the
+structure.
+.TP
+.B \fBEDN_ERROR_UNSUPPORTED_TYPE\fP
+The tree contains an external value; \fBemit_metadata\fP is set in a
+library built without the Clojure extension; or the tree contains a
+character above U+FFFF in a library built without the experimental
+extension.
+.TP
+.B \fBEDN_ERROR_INVALID_STRING\fP
+\fBescape_unicode\fP is set and a string is not valid UTF\-8.
+.TP
+.B \fBEDN_ERROR_IO_FAILURE\fP
+\fBedn_write_file()\fP could not write to the stream.
+.TP
+.B \fBEDN_ERROR_OUT_OF_MEMORY\fP
+An allocation failed.
+.UNINDENT
+.SH Notes
+.sp
+Metadata is lost unless \fBemit_metadata\fP is set, and external values cannot
+be written at all.
+.sp
+The writer does not limit the nesting depth.
+.SH Examples
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static int to_stdout(const char *buf, size_t len, void *ctx)
+{
+    (void) ctx;
+    return fwrite(buf, 1, len, stdout) == len ? 0 : \-1;
+}
+
+int main(void)
+{
+    edn_result_t r = edn_read(\(dq{:b [1 2] :a #{3}}\(dq, 0);
+    if (r.error != EDN_OK)
+        return 1;
+
+    /* Compact, into an allocated string. */
+    char *text = edn_write(r.value);
+    if (text != NULL)
+        puts(text);
+    free(text);
+
+    /* Sorted and indented. */
+    edn_write_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.indent = 1;
+    opts.sort_unordered = true;
+    text = edn_write_string(r.value, &opts, NULL);
+    if (text != NULL)
+        puts(text);
+    free(text);
+
+    /* Into a buffer of exactly the right size. */
+    size_t len = edn_write_buffer(r.value, NULL, 0, NULL);
+    if (len != (size_t) \-1) {
+        char *buf = malloc(len + 1);
+        if (buf != NULL) {
+            edn_write_buffer(r.value, buf, len + 1, NULL);
+            printf(\(dq%zu bytes: %s\en\(dq, len, buf);
+        }
+        free(buf);
+    }
+
+    /* Through a callback. */
+    opts.indent = 0;
+    opts.newline_at_end = true;
+    if (edn_write_stream(r.value, to_stdout, NULL, &opts) != 0)
+        return 1;
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+{:b [1 2], :a #{3}}
+{:a #{3}
+ :b [1
+     2]}
+19 bytes: {:b [1 2], :a #{3}}
+{:a #{3}, :b [1 2]}
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_read\fP(3), \fBedn_emitter_create\fP(3),
+\fBedn_value_meta\fP(3)
+.\" End of generated man page.

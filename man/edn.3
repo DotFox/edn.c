@@ -1,0 +1,296 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn" "3" "2026-12-14" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn \- EDN reader and writer library for C
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Compile and link with the flags reported by \fBpkg\-config\fP:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+cc prog.c $(pkg\-config \-\-cflags \-\-libs edn)
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+edn.c reads and writes EDN (Extensible Data Notation), the data format used by
+Clojure. It has three parts:
+.INDENT 0.0
+.TP
+.B Reader
+\fBedn_read()\fP parses a UTF\-8 buffer into a tree of \fBedn_value_t\fP values.
+Accessor functions return the type of a value, its scalar contents and the
+elements of collections. The tree cannot be modified.
+.TP
+.B Writer
+\fBedn_write()\fP and related functions serialize a value tree back to EDN
+text.
+.TP
+.B Streaming emitter
+The \fBedn_emit_*()\fP functions produce EDN text directly from a sequence of
+calls, without a value tree.
+.UNINDENT
+.sp
+The syntax accepted by the reader is described in \fBedn\fP(5).
+.SS Memory
+.sp
+Every value of one parse lives in a single allocation arena that belongs to
+the tree. Call \fBedn_free()\fP once, on the value returned by the reader, to
+release all of it. Values returned by accessors are part of the tree: they
+stay valid until the tree is freed and must not be freed separately.
+.sp
+The reader does not copy its input. Strings are decoded from it on first
+access, and the names of symbols, keywords and tags as well as the digits of
+big numbers are returned as pointers into it. Keep the input buffer alive and
+unmodified until the tree is freed.
+.SH Manual pages
+.INDENT 0.0
+.TP
+.B \fBedn_read\fP(3)
+Reading a value, error reporting, parse options, freeing.
+.TP
+.B \fBedn_type\fP(3)
+Value types, type predicates, booleans.
+.TP
+.B \fBedn_int64_get\fP(3)
+Integers, floats, big integers, big decimals, ratios.
+.TP
+.B \fBedn_string_get\fP(3)
+Strings, characters, symbols, keywords.
+.TP
+.B \fBedn_vector_get\fP(3)
+Lists, vectors, sets, maps, lookup and equality.
+.TP
+.B \fBedn_reader_register\fP(3)
+Tagged literals and custom readers.
+.TP
+.B \fBedn_external_create\fP(3)
+Wrapping C data in a value from a custom reader.
+.TP
+.B \fBedn_value_meta\fP(3)
+Metadata.
+.TP
+.B \fBedn_write\fP(3)
+Serializing a value tree.
+.TP
+.B \fBedn_emitter_create\fP(3)
+Streaming emitter.
+.TP
+.B \fBedn\fP(5)
+Syntax accepted by the reader.
+.UNINDENT
+.SH Optional features
+.sp
+Two feature sets are selected when the library is built. Both are disabled by
+default.
+.INDENT 0.0
+.TP
+.B Clojure extension
+Built with \fBmake CLOJURE_EXTENSION=1\fP or the CMake option
+\fBEDN_ENABLE_CLOJURE_EXTENSION\fP\&. Adds ratios, hexadecimal, octal and
+arbitrary\-radix integers, more string escapes and character names,
+namespaced map syntax and metadata. It also adds the functions
+\fBedn_ratio_get()\fP, \fBedn_bigratio_get()\fP, \fBedn_value_meta()\fP,
+\fBedn_value_has_meta()\fP, \fBedn_emit_bigint()\fP, \fBedn_emit_bigratio()\fP,
+\fBedn_emit_bigdecimal()\fP and \fBedn_emit_meta()\fP\&.
+.TP
+.B Experimental extension
+Built with \fBmake EXPERIMENTAL_EXTENSION=1\fP or the CMake option
+\fBEDN_ENABLE_EXPERIMENTAL_EXTENSION\fP\&. Adds text blocks, underscores in
+numeric literals and character literals above U+FFFF.
+.UNINDENT
+.sp
+\fBmake ALL=1\fP enables both.
+.sp
+The feature sets change the header as well as the library: with the Clojure
+extension \fBedn_type_t\fP gains two enumerators, which shifts the numeric
+values of the ones after them. A program must therefore be compiled with the
+same settings as the library it links to. \fBmake install\fP records the
+settings in the installed \fBedn.h\fP, so programs using the installed header
+need no extra flags. When using the header from the source tree, define
+\fBEDN_ENABLE_CLOJURE_EXTENSION\fP and \fBEDN_ENABLE_EXPERIMENTAL_EXTENSION\fP
+exactly as they were defined for the library.
+.SH Error codes
+.sp
+The reader reports errors in \fBedn_result_t\fP, see \fBedn_read\fP(3). The
+writer and the emitter return \fB0\fP on success and a negated \fBedn_error_t\fP
+value, for example \fB\-EDN_ERROR_INVALID_ARGUMENT\fP, on failure.
+.INDENT 0.0
+.TP
+.B \fBEDN_OK\fP
+Success. Its value is \fB0\fP\&.
+.TP
+.B \fBEDN_ERROR_INVALID_SYNTAX\fP
+Input that is not valid EDN and has no more specific code.
+.TP
+.B \fBEDN_ERROR_UNEXPECTED_EOF\fP
+The input ended where a value was expected.
+.TP
+.B \fBEDN_ERROR_UNTERMINATED_COLLECTION\fP
+The input ended inside a list, vector, map or set.
+.TP
+.B \fBEDN_ERROR_OUT_OF_MEMORY\fP
+An allocation failed.
+.TP
+.B \fBEDN_ERROR_INVALID_NUMBER\fP
+Malformed number.
+.TP
+.B \fBEDN_ERROR_INVALID_STRING\fP
+Malformed string.
+.TP
+.B \fBEDN_ERROR_INVALID_CHARACTER\fP
+Malformed character literal.
+.TP
+.B \fBEDN_ERROR_INVALID_DISCARD\fP
+\fB#_\fP with nothing to discard.
+.TP
+.B \fBEDN_ERROR_UNMATCHED_DELIMITER\fP
+A closing delimiter with no matching opening delimiter.
+.TP
+.B \fBEDN_ERROR_UNKNOWN_TAG\fP
+A tag with no registered reader, when the parse options ask for an error.
+.TP
+.B \fBEDN_ERROR_DUPLICATE_KEY\fP
+A map with two equal keys.
+.TP
+.B \fBEDN_ERROR_DUPLICATE_ELEMENT\fP
+A set with two equal elements.
+.TP
+.B \fBEDN_ERROR_MAX_DEPTH_EXCEEDED\fP
+Nesting deeper than the configured limit.
+.TP
+.B \fBEDN_ERROR_UNSUPPORTED_TYPE\fP
+The writer cannot serialize the value.
+.TP
+.B \fBEDN_ERROR_INVALID_ARGUMENT\fP
+An invalid argument was passed to the writer or the emitter.
+.TP
+.B \fBEDN_ERROR_IO_FAILURE\fP
+Writing to a \fBFILE\fP failed.
+.TP
+.B \fBEDN_ERROR_INVALID_STATE\fP
+The emitter was called in an order it does not allow.
+.UNINDENT
+.SH Thread safety
+.sp
+The reader keeps no global state, so different threads may parse different
+inputs at the same time.
+.sp
+A value tree must not be used by more than one thread at a time. Some
+accessors store results in the tree on first use, for example
+\fBedn_string_get()\fP and the map and set lookup functions, and this is not
+synchronized.
+.sp
+A reader registry has no locking. It may be shared by threads that only parse
+with it, but must not be modified while another thread uses it.
+.sp
+The registry of external types, see \fBedn_external_create\fP(3), is global
+to the process and protected by a lock.
+.sp
+An emitter must be used by one thread at a time.
+.SH Shared library on Windows
+.sp
+When linking against the library built as a DLL, define \fBEDN_USING_SHARED\fP
+before including \fBedn.h\fP, so that the functions are declared as imported.
+The macro has no effect on other systems.
+.SH Examples
+.sp
+Read a map, access some of its values and write it back:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    const char *input =
+        \(dq{:name \e\(dqAlice\e\(dq :age 30 :langs [:c :clojure]}\(dq;
+    edn_result_t r = edn_read(input, 0);
+    if (r.error != EDN_OK) {
+        fprintf(stderr, \(dq%zu:%zu: %s\en\(dq, r.error_start.line,
+                r.error_start.column, r.error_message);
+        return 1;
+    }
+    const edn_value_t *map = r.value;
+
+    const char *name =
+        edn_string_get(edn_map_get_keyword(map, \(dqname\(dq), NULL);
+    int64_t age = 0;
+    edn_int64_get(edn_map_get_keyword(map, \(dqage\(dq), &age);
+    size_t langs = edn_vector_count(edn_map_get_keyword(map, \(dqlangs\(dq));
+    if (name != NULL)
+        printf(\(dq%s is %lld and knows %zu languages\en\(dq, name,
+               (long long) age, langs);
+
+    char *text = edn_write(map);
+    if (text != NULL)
+        puts(text);
+    free(text);
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+Alice is 30 and knows 2 languages
+{:name \(dqAlice\(dq, :age 30, :langs [:c :clojure]}
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn_read\fP(3), \fBedn_write\fP(3), \fBedn_emitter_create\fP(3),
+\fBedn\fP(5)
+.sp
+The EDN specification: \%<https://\:github\:.com/\:edn-format/\:edn>
+.\" End of generated man page.

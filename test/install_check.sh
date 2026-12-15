@@ -41,10 +41,18 @@ case $(uname -s) in
 esac
 
 echo "== make $* install (DESTDIR=$STAGE PREFIX=$PREFIX)"
-$MAKE "$@" PREFIX="$PREFIX" DESTDIR="$STAGE" install
+# RST2MAN=false: installing must not regenerate man pages.
+$MAKE "$@" PREFIX="$PREFIX" DESTDIR="$STAGE" RST2MAN=false install
 
 for f in lib/libedn.a "lib/$SHARED" include/edn.h lib/pkgconfig/edn.pc; do
     test -f "$ROOT/$f" || fail "missing $PREFIX/$f"
+done
+
+for src in man/*.[0-9].rst; do
+    page=$(basename "$src" .rst)
+    installed=share/man/man${page##*.}/$page
+    cmp -s "man/$page" "$ROOT/$installed" ||
+        fail "$PREFIX/$installed is missing or differs from man/$page"
 done
 
 export PKG_CONFIG_PATH="$ROOT/lib/pkgconfig"

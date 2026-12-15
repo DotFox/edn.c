@@ -1,0 +1,161 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_value_meta" "3" "2026-12-15" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_value_meta \- get the metadata of an EDN value
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+/* Only with the Clojure extension: */
+edn_value_t *edn_value_meta(const edn_value_t *value);
+bool edn_value_has_meta(const edn_value_t *value);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+These functions are only available when the library was built with the
+Clojure extension, see \fBedn\fP(3). Without it the reader does not treat
+\fB^\fP specially.
+.sp
+Metadata is a map attached to a value with the \fB^\fP prefix, as in
+\fB^{:doc \(dqorigin\(dq} [0 0]\fP\&. It does not change the value: the type is that
+of the value itself, and metadata is ignored when values are compared.
+.sp
+\fBedn_value_meta()\fP returns the metadata map of \fBvalue\fP\&. The map belongs
+to the same value tree as \fBvalue\fP and must not be freed separately.
+.sp
+\fBedn_value_has_meta()\fP tells whether \fBvalue\fP has metadata.
+.SS Metadata forms
+.sp
+The form after \fB^\fP is turned into a map:
+.INDENT 0.0
+.TP
+.B \fB^{:a 1} value\fP
+A map is used as it is.
+.TP
+.B \fB^:key value\fP
+A keyword becomes \fB{:key true}\fP\&.
+.TP
+.B \fB^Sym value\fP, \fB^\(dqstr\(dq value\fP
+A symbol or a string becomes \fB{:tag Sym}\fP or \fB{:tag \(dqstr\(dq}\fP\&.
+.TP
+.B \fB^[a b] value\fP
+A vector becomes \fB{:param\-tags [a b]}\fP\&.
+.UNINDENT
+.sp
+Any other form is an error.
+.sp
+Several metadata forms in front of one value are merged into one map. When
+two of them set the same key, the leftmost one wins:
+\fB^{:a 1} ^{:a 2 :b 3} [0]\fP has the metadata \fB{:a 1, :b 3}\fP\&.
+.sp
+Metadata can be attached to lists, vectors, maps, sets, tagged literals and
+symbols. Attaching it to any other value is an error.
+.SH Return value
+.sp
+\fBedn_value_meta()\fP returns the metadata map, or \fBNULL\fP if \fBvalue\fP has
+no metadata or is \fBNULL\fP\&.
+.sp
+\fBedn_value_has_meta()\fP returns \fBtrue\fP if \fBvalue\fP has metadata, and
+\fBfalse\fP otherwise.
+.SH Errors
+.sp
+The reader fails with \fBEDN_ERROR_INVALID_SYNTAX\fP if the form after \fB^\fP
+is not a map, keyword, symbol, string or vector, or if the value that
+follows it cannot carry metadata. It also fails if a closing delimiter
+comes where the form or the value is expected, as in \fB[^:private]\fP\&.
+.SH Notes
+.sp
+The writer leaves metadata out unless the \fBemit_metadata\fP option is set,
+see \fBedn_write\fP(3).
+.SH Examples
+.sp
+This program needs a library built with the Clojure extension:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    edn_result_t r = edn_read(\(dq^:private ^{:doc \e\(dqorigin\e\(dq} [0 0]\(dq, 0);
+    if (r.error != EDN_OK)
+        return 1;
+
+    if (edn_value_has_meta(r.value)) {
+        const edn_value_t *meta = edn_value_meta(r.value);
+        const char *doc =
+            edn_string_get(edn_map_get_keyword(meta, \(dqdoc\(dq), NULL);
+        char *text = edn_write(meta);
+        if (doc != NULL && text != NULL)
+            printf(\(dqdoc: %s\enmetadata: %s\en\(dq, doc, text);
+        free(text);
+    }
+
+    edn_write_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.emit_metadata = true;
+    char *text = edn_write_string(r.value, &opts, NULL);
+    if (text != NULL)
+        puts(text);
+    free(text);
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+doc: origin
+metadata: {:private true, :doc \(dqorigin\(dq}
+^{:private true, :doc \(dqorigin\(dq} [0 0]
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_write\fP(3), \fBedn_emitter_create\fP(3), \fBedn\fP(5)
+.\" End of generated man page.

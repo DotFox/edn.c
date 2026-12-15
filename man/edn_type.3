@@ -1,0 +1,224 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_type" "3" "2026-12-14" "edn.c" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_type \- type of an EDN value, type predicates
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+edn_type_t edn_type(const edn_value_t *value);
+
+bool edn_is_nil(const edn_value_t *value);
+bool edn_is_string(const edn_value_t *value);
+bool edn_is_number(const edn_value_t *value);
+bool edn_is_integer(const edn_value_t *value);
+bool edn_is_collection(const edn_value_t *value);
+
+bool edn_bool_get(const edn_value_t *value, bool *out);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+\fBedn_type()\fP returns the type of \fBvalue\fP, one of:
+.INDENT 0.0
+.TP
+.B \fBEDN_TYPE_NIL\fP
+\fBnil\fP\&.
+.TP
+.B \fBEDN_TYPE_BOOL\fP
+\fBtrue\fP or \fBfalse\fP\&. Read it with \fBedn_bool_get()\fP\&.
+.TP
+.B \fBEDN_TYPE_INT\fP
+An integer that fits in \fBint64_t\fP\&. See \fBedn_int64_get\fP(3) for this
+and the other number types.
+.TP
+.B \fBEDN_TYPE_BIGINT\fP
+An integer outside the \fBint64_t\fP range, or any integer written with the
+\fBN\fP suffix.
+.TP
+.B \fBEDN_TYPE_FLOAT\fP
+A floating point number, held as a \fBdouble\fP\&. This includes \fB##Inf\fP,
+\fB##\-Inf\fP and \fB##NaN\fP\&.
+.TP
+.B \fBEDN_TYPE_BIGDEC\fP
+A decimal number written with the \fBM\fP suffix.
+.TP
+.B \fBEDN_TYPE_RATIO\fP
+A ratio of two integers that fit in \fBint64_t\fP\&. Only with the Clojure
+extension.
+.TP
+.B \fBEDN_TYPE_BIGRATIO\fP
+A ratio whose numerator or denominator does not fit in \fBint64_t\fP\&. Only
+with the Clojure extension.
+.TP
+.B \fBEDN_TYPE_CHARACTER\fP
+A character literal. See \fBedn_string_get\fP(3) for this and the next
+three types.
+.TP
+.B \fBEDN_TYPE_STRING\fP
+A string.
+.TP
+.B \fBEDN_TYPE_SYMBOL\fP
+A symbol.
+.TP
+.B \fBEDN_TYPE_KEYWORD\fP
+A keyword.
+.TP
+.B \fBEDN_TYPE_LIST\fP, \fBEDN_TYPE_VECTOR\fP, \fBEDN_TYPE_MAP\fP, \fBEDN_TYPE_SET\fP
+Collections. See \fBedn_vector_get\fP(3).
+.TP
+.B \fBEDN_TYPE_TAGGED\fP
+A tagged literal that no custom reader has handled. See
+\fBedn_reader_register\fP(3).
+.TP
+.B \fBEDN_TYPE_EXTERNAL\fP
+A value created by a custom reader to hold C data. See
+\fBedn_external_create\fP(3).
+.UNINDENT
+.sp
+\fBEDN_TYPE_RATIO\fP and \fBEDN_TYPE_BIGRATIO\fP are only declared when the
+library was built with the Clojure extension, and their presence changes the
+numeric values of the enumerators after them. Do not store or exchange the
+numeric values.
+.sp
+The predicates test for groups of types:
+.INDENT 0.0
+.TP
+.B \fBedn_is_nil()\fP
+\fBEDN_TYPE_NIL\fP\&.
+.TP
+.B \fBedn_is_string()\fP
+\fBEDN_TYPE_STRING\fP\&.
+.TP
+.B \fBedn_is_number()\fP
+\fBEDN_TYPE_INT\fP, \fBEDN_TYPE_BIGINT\fP, \fBEDN_TYPE_FLOAT\fP,
+\fBEDN_TYPE_BIGDEC\fP or \fBEDN_TYPE_RATIO\fP\&. \fBEDN_TYPE_BIGRATIO\fP is not
+included.
+.TP
+.B \fBedn_is_integer()\fP
+\fBEDN_TYPE_INT\fP or \fBEDN_TYPE_BIGINT\fP\&.
+.TP
+.B \fBedn_is_collection()\fP
+\fBEDN_TYPE_LIST\fP, \fBEDN_TYPE_VECTOR\fP, \fBEDN_TYPE_MAP\fP or
+\fBEDN_TYPE_SET\fP\&.
+.UNINDENT
+.sp
+\fBedn_bool_get()\fP stores the value of a boolean in \fB*out\fP\&.
+.SH Return value
+.sp
+\fBedn_type()\fP returns the type. For a \fBNULL\fP pointer it returns
+\fBEDN_TYPE_NIL\fP\&.
+.sp
+The predicates return \fBtrue\fP if the value has one of the listed types, and
+\fBfalse\fP otherwise, including for a \fBNULL\fP pointer.
+.sp
+\fBedn_bool_get()\fP returns \fBtrue\fP on success. It returns \fBfalse\fP and
+leaves \fB*out\fP unchanged if \fBvalue\fP is \fBNULL\fP or not a boolean, or if
+\fBout\fP is \fBNULL\fP\&.
+.SH Notes
+.sp
+Accessors such as \fBedn_map_lookup()\fP and \fBedn_vector_get()\fP return
+\fBNULL\fP when there is no such element. \fBedn_type()\fP cannot tell that case
+from an element that is \fBnil\fP, because it returns \fBEDN_TYPE_NIL\fP for
+both. Test the pointer, or use \fBedn_is_nil()\fP, which is \fBfalse\fP for
+\fBNULL\fP\&.
+.SH Examples
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+static const char *describe(const edn_value_t *value)
+{
+    if (value == NULL)
+        return \(dqmissing\(dq;
+    switch (edn_type(value)) {
+    case EDN_TYPE_NIL:
+        return \(dqnil\(dq;
+    case EDN_TYPE_BOOL:
+        return \(dqboolean\(dq;
+    case EDN_TYPE_STRING:
+        return \(dqstring\(dq;
+    case EDN_TYPE_KEYWORD:
+        return \(dqkeyword\(dq;
+    default:
+        if (edn_is_number(value))
+            return \(dqnumber\(dq;
+        if (edn_is_collection(value))
+            return \(dqcollection\(dq;
+        return \(dqsomething else\(dq;
+    }
+}
+
+int main(void)
+{
+    edn_result_t r = edn_read(\(dq[nil true 42 1.5 \e\(dqs\e\(dq :k [1] sym]\(dq, 0);
+    if (r.error != EDN_OK)
+        return 1;
+    for (size_t i = 0; i <= edn_vector_count(r.value); i++)
+        printf(\(dq%zu: %s\en\(dq, i, describe(edn_vector_get(r.value, i)));
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+This prints:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+0: nil
+1: boolean
+2: number
+3: number
+4: string
+5: keyword
+6: collection
+7: something else
+8: missing
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_read\fP(3), \fBedn_int64_get\fP(3),
+\fBedn_string_get\fP(3), \fBedn_vector_get\fP(3)
+.\" End of generated man page.
