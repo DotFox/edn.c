@@ -25,14 +25,15 @@ option(EDN_ENABLE_CLOJURE_EXTENSION "Enable Clojure extensions (ratio, extended 
 option(EDN_ENABLE_EXPERIMENTAL_EXTENSION "Enable experimental features (text blocks, underscores in numeric literals)" OFF)
 option(EDN_ENABLE_DEBUG "Enable debug build with sanitizers" OFF)
 
-# Apply feature flags
-if(EDN_ENABLE_CLOJURE_EXTENSION)
-    add_compile_definitions(EDN_ENABLE_CLOJURE_EXTENSION)
-endif()
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
-if(EDN_ENABLE_EXPERIMENTAL_EXTENSION)
-    add_compile_definitions(EDN_ENABLE_EXPERIMENTAL_EXTENSION)
-endif()
+set(EDN_FEATURES "")
+foreach(feature EDN_ENABLE_CLOJURE_EXTENSION EDN_ENABLE_EXPERIMENTAL_EXTENSION)
+    if(${feature})
+        list(APPEND EDN_FEATURES ${feature})
+    endif()
+endforeach()
 
 # Compiler flags
 if(MSVC)
@@ -70,9 +71,6 @@ else()
     endif()
 endif()
 
-# Include directories
-include_directories(include src)
-
 # Source files
 set(SOURCES
     src/edn.c
@@ -106,6 +104,14 @@ else()
     add_library(edn STATIC ${SOURCES})
 endif()
 
+add_library(edn::edn ALIAS edn)
+target_include_directories(edn
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE src)
+target_compile_definitions(edn PUBLIC ${EDN_FEATURES})
+
 # Platform-specific libraries
 if(UNIX AND NOT APPLE)
     target_link_libraries(edn PUBLIC m)
@@ -118,41 +124,50 @@ if(UNIX)
     target_link_libraries(edn PUBLIC Threads::Threads)
 endif()
 
-# Test executables
-file(GLOB TEST_SOURCES "test/*.c")
-foreach(TEST_SOURCE ${TEST_SOURCES})
-    get_filename_component(TEST_NAME ${TEST_SOURCE} NAME_WE)
-    add_executable(${TEST_NAME} ${TEST_SOURCE})
-    target_link_libraries(${TEST_NAME} edn)
-endforeach()
-
-# Benchmark executables
-file(GLOB BENCH_SOURCES "bench/*.c")
-foreach(BENCH_SOURCE ${BENCH_SOURCES})
-    get_filename_component(BENCH_NAME ${BENCH_SOURCE} NAME_WE)
-    add_executable(${BENCH_NAME} ${BENCH_SOURCE})
-    target_link_libraries(${BENCH_NAME} edn)
-    # Set maximum optimization for benchmarks
-    if(MSVC)
-        target_compile_options(${BENCH_NAME} PRIVATE /O2)
-    else()
-        target_compile_options(${BENCH_NAME} PRIVATE -O3)
-    endif()
-    target_compile_definitions(${BENCH_NAME} PRIVATE _POSIX_C_SOURCE=200809L)
-endforeach()
-
-# Example executables
-file(GLOB EXAMPLE_SOURCES "examples/*.c")
-# Exclude Unix-specific examples on Windows
-if(WIN32)
-    list(FILTER EXAMPLE_SOURCES EXCLUDE REGEX "edn_cli\\.c$")
-    list(FILTER EXAMPLE_SOURCES EXCLUDE REGEX "edn_tui\\.c$")
+# Embedded builds need only the library. Some tests use private symbols.
+set(EDN_BUILD_TOOLS_DEFAULT OFF)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND NOT EDN_BUILD_SHARED)
+    set(EDN_BUILD_TOOLS_DEFAULT ON)
 endif()
-foreach(EXAMPLE_SOURCE ${EXAMPLE_SOURCES})
-    get_filename_component(EXAMPLE_NAME ${EXAMPLE_SOURCE} NAME_WE)
-    add_executable(${EXAMPLE_NAME} ${EXAMPLE_SOURCE})
-    target_link_libraries(${EXAMPLE_NAME} edn)
-endforeach()
+option(EDN_BUILD_TESTS "Build tests" ${EDN_BUILD_TOOLS_DEFAULT})
+if(EDN_BUILD_TESTS)
+    file(GLOB TEST_SOURCES "test/*.c")
+    foreach(TEST_SOURCE ${TEST_SOURCES})
+        get_filename_component(TEST_NAME ${TEST_SOURCE} NAME_WE)
+        add_executable(${TEST_NAME} ${TEST_SOURCE})
+        target_link_libraries(${TEST_NAME} edn)
+    endforeach()
+endif()
+
+option(EDN_BUILD_BENCHMARKS "Build benchmarks" ${EDN_BUILD_TOOLS_DEFAULT})
+if(EDN_BUILD_BENCHMARKS)
+    file(GLOB BENCH_SOURCES "bench/*.c")
+    foreach(BENCH_SOURCE ${BENCH_SOURCES})
+        get_filename_component(BENCH_NAME ${BENCH_SOURCE} NAME_WE)
+        add_executable(${BENCH_NAME} ${BENCH_SOURCE})
+        target_link_libraries(${BENCH_NAME} edn)
+        if(MSVC)
+            target_compile_options(${BENCH_NAME} PRIVATE /O2)
+        else()
+            target_compile_options(${BENCH_NAME} PRIVATE -O3)
+        endif()
+        target_compile_definitions(${BENCH_NAME} PRIVATE _POSIX_C_SOURCE=200809L)
+    endforeach()
+endif()
+
+option(EDN_BUILD_EXAMPLES "Build examples" ${EDN_BUILD_TOOLS_DEFAULT})
+if(EDN_BUILD_EXAMPLES)
+    file(GLOB EXAMPLE_SOURCES "examples/*.c")
+    if(WIN32)
+        list(FILTER EXAMPLE_SOURCES EXCLUDE REGEX "edn_cli\\.c$")
+        list(FILTER EXAMPLE_SOURCES EXCLUDE REGEX "edn_tui\\.c$")
+    endif()
+    foreach(EXAMPLE_SOURCE ${EXAMPLE_SOURCES})
+        get_filename_component(EXAMPLE_NAME ${EXAMPLE_SOURCE} NAME_WE)
+        add_executable(${EXAMPLE_NAME} ${EXAMPLE_SOURCE})
+        target_link_libraries(${EXAMPLE_NAME} edn)
+    endforeach()
+endif()
 
 # libFuzzer harness (clang only; requires -fsanitize=fuzzer)
 option(EDN_BUILD_FUZZER "Build libFuzzer harness (requires clang + -fsanitize=fuzzer)" OFF)
@@ -163,12 +178,27 @@ if(EDN_BUILD_FUZZER)
     add_executable(edn_fuzz fuzz/fuzz_edn.c ${SOURCES})
     target_compile_options(edn_fuzz PRIVATE -g -O1 -fsanitize=fuzzer,address,undefined)
     target_link_options(edn_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
+    target_compile_definitions(edn_fuzz PRIVATE ${EDN_FEATURES})
     target_include_directories(edn_fuzz PRIVATE include src)
 endif()
 
 # Install targets
-install(TARGETS edn DESTINATION lib)
-install(FILES include/edn.h DESTINATION include)
+set(EDN_CONFIG_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/edn")
+install(TARGETS edn EXPORT ednTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES include/edn.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT ednTargets NAMESPACE edn:: DESTINATION ${EDN_CONFIG_DIR})
+configure_package_config_file(cmake/ednConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/ednConfig.cmake"
+    INSTALL_DESTINATION ${EDN_CONFIG_DIR})
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/ednConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/ednConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/ednConfigVersion.cmake"
+    DESTINATION ${EDN_CONFIG_DIR})
 
 # Print configuration
 message(STATUS "EDN.C ${PROJECT_VERSION} Build Configuration:")
