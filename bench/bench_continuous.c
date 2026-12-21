@@ -7,10 +7,10 @@
 #include <process.h> /* _getpid() */
 #include <windows.h> /* Sleep() */
 #define getpid _getpid
-#define sleep_ms(ms) Sleep(ms)
+#define sleep_seconds(s) Sleep((s) * 1000)
 #else
 #include <unistd.h>
-#define sleep_ms(ms) usleep((ms) * 1000)
+#define sleep_seconds(s) sleep(s)
 #endif
 
 #include "../include/edn.h"
@@ -50,7 +50,7 @@ int main(void) {
     fflush(stdout);
 
     /* Sleep briefly to allow profiler attachment */
-    sleep_ms(2000); /* 2 seconds */
+    sleep_seconds(2);
 
     /* Run for 20 seconds */
     time_t start = time(NULL);
