@@ -92,6 +92,7 @@ static inline bench_result_t bench_run(const char* name, const char* data, size_
     uint64_t iterations = 0;
     size_t sample_count = 0;
     uint64_t start_time = bench_get_time_ns();
+    uint64_t measured = 0;
     uint64_t elapsed = 0;
     uint64_t sample_interval = 1; /* Start by sampling every iteration */
 
@@ -112,6 +113,9 @@ static inline bench_result_t bench_run(const char* name, const char* data, size_
 
         uint64_t iter_end = bench_get_time_ns();
 
+        /* Wall time controls the run length. Only timed work contributes to results. */
+        measured += iter_end - iter_start;
+
         /* Sample this iteration? */
         if (sample_count < max_samples && iterations % sample_interval == 0) {
             sample_times[sample_count++] = iter_end - iter_start;
@@ -121,7 +125,7 @@ static inline bench_result_t bench_run(const char* name, const char* data, size_
         elapsed = bench_get_time_ns() - start_time;
 
         /* Adjust sampling interval dynamically to get ~1000 samples */
-        if (iterations == 100 && sample_count == 100) {
+        if (iterations == 100 && sample_count == 100 && elapsed > 0) {
             /* Estimate total iterations and adjust interval */
             uint64_t estimated_total = (iterations * target_duration_ns) / elapsed;
             sample_interval = (estimated_total / max_samples) + 1;
@@ -136,8 +140,8 @@ static inline bench_result_t bench_run(const char* name, const char* data, size_
     }
 
     result.iterations = iterations;
-    result.total_time_ns = elapsed;
-    result.mean_time_us = (double) elapsed / (double) iterations / 1000.0;
+    result.total_time_ns = measured;
+    result.mean_time_us = (double) measured / (double) iterations / 1000.0;
 
     /* Calculate standard deviation from samples */
     if (sample_count > 1) {
@@ -171,7 +175,7 @@ static inline bench_result_t bench_run(const char* name, const char* data, size_
     /* Calculate throughput in GB/s */
     /* throughput = (iterations * size) / (time_in_seconds) / (1024^3) */
     double total_bytes = (double) iterations * (double) size;
-    double time_seconds = (double) elapsed / 1000000000.0;
+    double time_seconds = (double) measured / 1000000000.0;
     result.throughput_gbps = (total_bytes / time_seconds) / (1024.0 * 1024.0 * 1024.0);
 
     return result;
