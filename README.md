@@ -5,7 +5,58 @@ A fast, zero-copy EDN (Extensible Data Notation) reader and writer written in C1
 [![CI](https://github.com/DotFox/edn.c/workflows/CI/badge.svg)](https://github.com/DotFox/edn.c/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-## TL;DR - What is EDN?
+## Quick Start
+
+[Build the library](#installation), then save this as `hello.c` in the repository root.
+
+```c
+#include <edn.h>
+#include <stdio.h>
+
+int main(void) {
+    const char *input = "{:name \"Alice\" :age 30}";
+    edn_result_t result = edn_read_document(input, 0);
+    if (result.error != EDN_OK) {
+        fprintf(stderr, "Line %zu, column %zu: %s\n",
+                result.error_start.line, result.error_start.column, result.error_message);
+        return 1;
+    }
+
+    edn_value_t *name = edn_map_get_keyword(result.value, "name");
+    size_t len;
+    const char *text = edn_string_get(name, &len);
+    if (text) {
+        printf("Hello, %.*s!\n", (int)len, text);
+    }
+
+    edn_free(result.value);
+    return 0;
+}
+```
+
+On Linux or macOS, run these commands to print `Hello, Alice!`.
+
+```sh
+make
+cc -std=c11 -Iinclude hello.c libedn.a -lm -pthread -o hello
+./hello
+```
+
+Use `edn_read_document()` for a single document. It allows trailing whitespace,
+comments and complete `#_` discards. Use `edn_read()` to read the first value
+and leave subsequent input unchecked. Pass the buffer length in bytes, or
+pass zero for a NUL-terminated string.
+
+### Ownership and lifetimes
+
+- Keep the input buffer alive and unchanged until you free the parsed tree.
+- Call `edn_free(result.value)` once on the root. Child values such as `name`
+  belong to the tree. Freeing a child can invalidate the entire tree.
+- String and identifier accessors return borrowed data. Use the returned
+  lengths because views into the input can lack a NUL terminator and decoded
+  strings can contain embedded NUL bytes. Copy any data you need after cleanup.
+
+## What is EDN?
 
 **[EDN (Extensible Data Notation)](https://github.com/edn-format/edn)** is a data format similar to JSON, but richer and more extensible. Think of it as "JSON with superpowers":
 
@@ -131,7 +182,37 @@ records its absolute install path, so linked programs find it without extra `rpa
 
 ### Integrate Into Your Project
 
-**Option 1: Use the installed library via pkg-config**
+### CMake
+
+To install just the library and its CMake package, run
+
+```sh
+cmake -S . -B build -DEDN_BUILD_TESTS=OFF -DEDN_BUILD_BENCHMARKS=OFF -DEDN_BUILD_EXAMPLES=OFF
+cmake --build build --config Release
+cmake --install build --config Release --prefix "$HOME/.local"
+```
+
+In your application's CMakeLists.txt, use the installed package.
+Set `CMAKE_PREFIX_PATH` to the install prefix if CMake cannot locate it.
+
+```cmake
+find_package(edn CONFIG REQUIRED)
+target_link_libraries(myapp PRIVATE edn::edn)
+```
+
+To build from a checkout inside your application, use
+
+```cmake
+add_subdirectory(external/edn.c)
+target_link_libraries(myapp PRIVATE edn::edn)
+```
+
+Both forms propagate the include path and enabled extension flags.
+Standalone static builds include tests, benchmarks and examples by default.
+Embedded and shared builds default to the library alone. Some developer
+targets use private symbols and require a static build.
+
+### pkg-config
 
 ```bash
 gcc -o myapp myapp.c $(pkg-config --cflags --libs edn)
@@ -140,66 +221,20 @@ gcc -o myapp myapp.c $(pkg-config --cflags --libs edn)
 If you installed to a custom prefix, point `pkg-config` at it:
 `export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig`.
 
-**Option 2: Link static library from the build tree**
+### Static library from the build tree
 
 ```bash
 # Compile your code
-gcc -o myapp myapp.c -I/path/to/edn.c/include -L/path/to/edn.c -ledn
+cc -o myapp myapp.c -I/path/to/edn.c/include /path/to/edn.c/libedn.a -lm -pthread
 
 # Or add to your Makefile
 CFLAGS += -I/path/to/edn.c/include
-LDFLAGS += -L/path/to/edn.c -ledn
+LDLIBS += /path/to/edn.c/libedn.a -lm -pthread
 ```
 
-**Option 3: Include source directly**
+### Include source directly
 
 Copy `include/edn.h` and all files from `src/` into your project and compile them together.
-
-## Quick Start
-
-```c
-#include "edn.h"
-#include <stdio.h>
-
-int main(void) {
-    const char *input = "{:name \"Alice\" :age 30 :languages [:clojure :rust]}";
-    
-    // Read EDN string
-    edn_result_t result = edn_read(input, 0);
-    
-    if (result.error != EDN_OK) {
-        fprintf(stderr, "Parse error at line %zu, column %zu: %s\n",
-                result.error_start.line, result.error_start.column, result.error_message);
-        return 1;
-    }
-    
-    // Access the parsed map
-    edn_value_t *map = result.value;
-    printf("Parsed map with %zu entries\n", edn_map_count(map));
-    
-    // Look up a value by key
-    edn_result_t key_result = edn_read(":name", 0);
-    edn_value_t *name_value = edn_map_lookup(map, key_result.value);
-    
-    if (name_value != NULL && edn_type(name_value) == EDN_TYPE_STRING) {
-        size_t len;
-        const char *name = edn_string_get(name_value, &len);
-        printf("Name: %.*s\n", (int)len, name);
-    }
-    
-    // Clean up - frees all allocated memory
-    edn_free(key_result.value);
-    edn_free(map);
-    
-    return 0;
-}
-```
-
-**Output:**
-```
-Parsed map with 3 entries
-Name: Alice
-```
 
 ## Whitespace and Control Characters
 

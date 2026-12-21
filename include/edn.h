@@ -124,7 +124,8 @@ typedef struct {
  * @param length Length of input in bytes (or 0 to use strlen)
  * @return Parse result containing value or error information
  *
- * The returned value must be freed with edn_free().
+ * Keep input alive and unchanged until you free the returned root with
+ * edn_free(). Child values and string views are borrowed from the tree.
  */
 EDN_API edn_result_t edn_read(const char* input, size_t length);
 
@@ -135,7 +136,8 @@ EDN_API edn_result_t edn_read(const char* input, size_t length);
 EDN_API edn_result_t edn_read_document(const char* input, size_t length);
 
 /**
- * Free an EDN value and all associated memory.
+ * Free the parsed root and all associated memory. Never free a child
+ * separately. This invalidates all values and views owned by the tree.
  *
  * @param value Value to free (may be NULL)
  */
@@ -846,7 +848,8 @@ typedef struct {
 } edn_parse_options_t;
 
 /**
- * Parse EDN with custom options.
+ * Read the first value with custom options. The input and result follow
+ * the ownership rules of edn_read(). A supplied eof_value remains caller-owned.
  *
  * @param input UTF-8 encoded string containing EDN data
  * @param length Length of input in bytes (or 0 to use strlen)
