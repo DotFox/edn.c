@@ -18,6 +18,50 @@ TEST(parse_empty_string) {
     assert(result.error != EDN_OK);
 }
 
+TEST(read_document) {
+    const char* input = "[1], ; comment\n  :extra";
+    edn_result_t r = edn_read_document(input, 0);
+    assert(r.error == EDN_ERROR_INVALID_SYNTAX);
+    assert(r.value == NULL);
+    assert_uint_eq(r.error_start.line, 2);
+    assert_uint_eq(r.error_start.column, 3);
+    assert_uint_eq(r.error_end.offset, r.error_start.offset + 1);
+
+    r = edn_read_document(input, 3);
+    assert(r.error == EDN_OK);
+    edn_free(r.value);
+
+    r = edn_read(input, 0);
+    assert(r.error == EDN_OK);
+    edn_free(r.value);
+
+    r = edn_read_document("#_1 [:ok] , #_ [2] #_3 ; end", 0);
+    assert(r.error == EDN_OK);
+    assert(edn_type(r.value) == EDN_TYPE_VECTOR);
+    edn_free(r.value);
+
+    r = edn_read_document("1 #_ #_2 3 ; comment\n [", 0);
+    assert(r.error == EDN_ERROR_INVALID_SYNTAX);
+    assert(r.value == NULL);
+    assert_uint_eq(r.error_start.line, 2);
+    assert_uint_eq(r.error_start.column, 2);
+
+    r = edn_read_document("1 #_]", 0);
+    assert(r.error == EDN_ERROR_INVALID_DISCARD);
+    assert(r.value == NULL);
+
+    r = edn_read_document("nil ]", 0);
+    assert(r.error == EDN_ERROR_UNMATCHED_DELIMITER);
+    assert(r.value == NULL);
+
+    const char* invalid[] = {NULL, "", "; empty", "#_1", "[", "1 2", "true #_", "[] #_[", "1 #_2 3"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        r = edn_read_document(invalid[i], 0);
+        assert(r.error != EDN_OK);
+        assert(r.value == NULL);
+    }
+}
+
 TEST(edn_free_null) {
     /* Should not crash */
     edn_free(NULL);
@@ -162,6 +206,7 @@ int main(void) {
 
     run_test_parse_null_input();
     run_test_parse_empty_string();
+    RUN_TEST(read_document);
     run_test_edn_free_null();
     run_test_edn_type_null();
     run_test_version_macros();

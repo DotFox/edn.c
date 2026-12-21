@@ -66,12 +66,34 @@ static void edn_set_unmatched_delimiter_error(edn_parser_t* parser) {
                          parser->current + 1);
 }
 
-edn_result_t edn_read(const char* input, size_t length) {
-    return edn_read_with_options(input, length, NULL);
+static inline bool edn_seek_value(edn_parser_t* parser) {
+    while (parser->current < parser->end) {
+        unsigned char c = (unsigned char) *parser->current;
+        if (c == ',' || c == ';' || (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20)) {
+            if (!edn_skip_whitespace(parser)) {
+                return false;
+            }
+        }
+
+        const char* p = parser->current;
+        if (*p != '#' || p + 1 == parser->end || p[1] != '_') {
+            return true;
+        }
+
+        if (!edn_enter_depth(parser)) {
+            return false;
+        }
+        edn_read_discarded_value(parser);
+        edn_leave_depth(parser);
+        if (parser->error != EDN_OK) {
+            return false;
+        }
+    }
+    return false;
 }
 
-edn_result_t edn_read_with_options(const char* input, size_t length,
-                                   const edn_parse_options_t* options) {
+static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_options_t* options,
+                              bool document) {
     edn_result_t result = {0};
 
     if (!input) {
@@ -125,18 +147,25 @@ edn_result_t edn_read_with_options(const char* input, size_t length,
     bool reached_eof = false;
     result.value = edn_read_value_internal(&parser, &reached_eof);
 
-    /* A NULL value without an error means that the reader stopped at a closing
-     * delimiter. Inside a collection that ends the collection, but nothing is
-     * open here: the delimiter was reached through a form that raises the
-     * depth without being a collection, as in "#_ 1 ]". */
     if (result.value == NULL && parser.error == EDN_OK) {
         edn_set_unmatched_delimiter_error(&parser);
+    }
+
+    if (document && parser.error == EDN_OK && edn_seek_value(&parser)) {
+        const char* p = parser.current;
+        if (*p == ')' || *p == ']' || *p == '}') {
+            edn_set_unmatched_delimiter_error(&parser);
+        } else {
+            edn_parser_set_error(&parser, EDN_ERROR_INVALID_SYNTAX,
+                                 "Unexpected input after document", p, p + 1);
+        }
     }
 
     result.error = parser.error;
     result.error_message = parser.error_message;
 
     if (result.error != EDN_OK) {
+        result.value = NULL;
         const char* start_ptr = parser.error_start ? parser.error_start : parser.current;
         const char* end_ptr = parser.error_end ? parser.error_end : parser.current;
         size_t start_offset = (size_t) (start_ptr - input);
@@ -170,6 +199,19 @@ edn_result_t edn_read_with_options(const char* input, size_t length,
     }
 
     return result;
+}
+
+edn_result_t edn_read(const char* input, size_t length) {
+    return edn_parse(input, length, NULL, false);
+}
+
+edn_result_t edn_read_document(const char* input, size_t length) {
+    return edn_parse(input, length, NULL, true);
+}
+
+edn_result_t edn_read_with_options(const char* input, size_t length,
+                                   const edn_parse_options_t* options) {
+    return edn_parse(input, length, options, false);
 }
 
 void edn_free(edn_value_t* value) {
@@ -504,26 +546,14 @@ edn_value_t* edn_read_value(edn_parser_t* parser) {
 }
 
 static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_eof) {
-    if (parser->current < parser->end) {
-        unsigned char c = (unsigned char) *parser->current;
-        /* Quick check for whitespace: 0x09-0x0D, 0x1C-0x1F, space, comma, semicolon */
-        if (c == ' ' || c == ',' || c == ';' || (c >= 0x09 && c <= 0x0D) ||
-            (c >= 0x1C && c <= 0x1F)) {
-            if (!edn_skip_whitespace(parser)) {
-                if (reached_eof != NULL) {
-                    *reached_eof = true;
-                }
-                edn_parser_set_error(parser, EDN_ERROR_UNEXPECTED_EOF, "Unexpected end of input",
-                                     parser->current, parser->current);
-                return NULL;
+    if (!edn_seek_value(parser)) {
+        if (parser->error == EDN_OK) {
+            if (reached_eof != NULL) {
+                *reached_eof = true;
             }
+            edn_parser_set_error(parser, EDN_ERROR_UNEXPECTED_EOF, "Unexpected end of input",
+                                 parser->current, parser->current);
         }
-    } else {
-        if (reached_eof != NULL) {
-            *reached_eof = true;
-        }
-        edn_parser_set_error(parser, EDN_ERROR_UNEXPECTED_EOF, "Unexpected end of input",
-                             parser->current, parser->current);
         return NULL;
     }
 
@@ -547,31 +577,12 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
             return edn_read_map(parser);
 
         case CHAR_TYPE_HASH:
-            /* Hash requires lookahead: #{ (set), ## (symbolic), #_ (discard), #: (namespaced map), # (tagged) */
             if (parser->current + 1 < parser->end) {
                 char next = parser->current[1];
                 if (next == '{') {
                     return edn_read_set(parser);
                 } else if (next == '#') {
                     return edn_read_symbolic_value(parser);
-                } else if (next == '_') {
-                    /* Discard next form and parse the one after it.
-                     * Gate on depth: each chained #_ adds a C stack frame. */
-                    if (!edn_enter_depth(parser)) {
-                        return NULL;
-                    }
-                    edn_value_t* discarded = edn_read_discarded_value(parser);
-                    /* edn_read_discarded_value returns NULL on success (value was discarded) */
-                    /* If there was an error, it's set in parser->error */
-                    if (parser->error != EDN_OK) {
-                        edn_leave_depth(parser);
-                        return NULL; /* Error during discard */
-                    }
-                    (void) discarded; /* Suppress unused variable warning */
-                    /* Recursively parse the next value (which may itself be another discard) */
-                    edn_value_t* next_value = edn_read_value_internal(parser, reached_eof);
-                    edn_leave_depth(parser);
-                    return next_value;
                 }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
                 else if (next == ':') {

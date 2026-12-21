@@ -19,6 +19,7 @@ Synopsis
    #include <edn.h>
 
    edn_result_t edn_read(const char *input, size_t length);
+   edn_result_t edn_read_document(const char *input, size_t length);
    edn_result_t edn_read_with_options(const char *input, size_t length,
                                       const edn_parse_options_t *options);
    void edn_free(edn_value_t *value);
@@ -43,9 +44,13 @@ non-default settings; passing ``NULL`` for ``options`` is equivalent to
    and its length is taken with ``strlen()``. Otherwise the input does not
    need a terminator.
 
-Only the first value in the input is read. Whatever follows it is not
+By default only the first value in the input is read. Whatever follows it is not
 examined, so ``1 2`` reads as ``1``. To read several values from one buffer,
 see `Examples`_.
+
+Use ``edn_read_document()`` to require exactly one value. Only whitespace,
+comments and complete ``#_`` discards may follow it. Empty input and input
+containing only discarded forms are errors.
 
 Result
 ------

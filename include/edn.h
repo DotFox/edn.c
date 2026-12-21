@@ -118,7 +118,7 @@ typedef struct {
 } edn_result_t;
 
 /**
- * Parse EDN from a UTF-8 string.
+ * Read the first EDN value from a UTF-8 string. Ignore subsequent input.
  *
  * @param input UTF-8 encoded string containing EDN data
  * @param length Length of input in bytes (or 0 to use strlen)
@@ -127,6 +127,12 @@ typedef struct {
  * The returned value must be freed with edn_free().
  */
 EDN_API edn_result_t edn_read(const char* input, size_t length);
+
+/**
+ * Read exactly one EDN value with the same length and ownership rules as
+ * edn_read(). Whitespace, comments and complete #_ discards may follow it.
+ */
+EDN_API edn_result_t edn_read_document(const char* input, size_t length);
 
 /**
  * Free an EDN value and all associated memory.

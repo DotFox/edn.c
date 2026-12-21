@@ -297,6 +297,21 @@ TEST(depth_cap_discard) {
     free(input);
 }
 
+TEST(discard_siblings_and_nesting) {
+    edn_parse_options_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.max_depth = 1;
+
+    edn_result_t result = edn_read_with_options("#_1 #_2 [3]", 0, &opts);
+    assert(result.error == EDN_OK);
+    assert(edn_type(result.value) == EDN_TYPE_VECTOR);
+    edn_free(result.value);
+
+    result = edn_read_with_options("#_ #_1 2 [3]", 0, &opts);
+    assert(result.error == EDN_ERROR_MAX_DEPTH_EXCEEDED);
+    assert(result.value == NULL);
+}
+
 int main(void) {
     printf("Running parser depth tracking tests...\n");
 
@@ -319,6 +334,7 @@ int main(void) {
     RUN_TEST(depth_tagged_error_invalid_tag);
     RUN_TEST(depth_cap_enforced);
     RUN_TEST(depth_cap_discard);
+    RUN_TEST(discard_siblings_and_nesting);
 
     TEST_SUMMARY("parser depth tracking");
 }
