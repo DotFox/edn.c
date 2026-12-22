@@ -68,8 +68,7 @@ int main(void)
     const char *input = \(dq{:name \e\(dqAlice\e\(dq :age 30}\(dq;
     edn_result_t r = edn_read_document(input, 0);
     if (r.error != EDN_OK) {
-        fprintf(stderr, \(dq%zu:%zu: %s\en\(dq, r.error_start.line,
-                r.error_start.column, r.error_message);
+        edn_print_error(stderr, NULL, input, 0, &r);
         return 1;
     }
 
@@ -142,7 +141,7 @@ after the tree expires.
 .INDENT 0.0
 .TP
 .B \fBedn_read\fP(3)
-Reading a value, error reporting, parse options, reusable contexts, freeing.
+Reading a value, formatted diagnostics, parse options, reusable contexts, freeing.
 .TP
 .B \fBedn_type\fP(3)
 Value types, type predicates, booleans.
@@ -275,8 +274,8 @@ Nesting deeper than the configured limit.
 The writer cannot serialize the value.
 .TP
 .B \fBEDN_ERROR_INVALID_ARGUMENT\fP
-A context read received a null context, or a writer or emitter argument
-was invalid.
+An argument to a context read, \fBedn_print_error()\fP, the writer or the
+emitter was invalid.
 .TP
 .B \fBEDN_ERROR_IO_FAILURE\fP
 Writing to a \fBFILE\fP failed.

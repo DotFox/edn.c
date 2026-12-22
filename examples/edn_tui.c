@@ -1603,6 +1603,7 @@ static char* read_input(FILE* fp, size_t* out_size) {
         }
     }
 
+    buffer[size] = '\0';
     *out_size = size;
     return buffer;
 }
@@ -1668,9 +1669,7 @@ int main(int argc, char** argv) {
     edn_result_t result = edn_read(input_data, input_size);
 
     if (result.error != EDN_OK) {
-        fprintf(stderr, "Parse error at line %zu, column %zu:\n", result.error_start.line,
-                result.error_start.column);
-        fprintf(stderr, "  %s\n", result.error_message);
+        edn_print_error(stderr, filename ? filename : "<stdin>", input_data, input_size, &result);
         free(input_data);
         return 1;
     }

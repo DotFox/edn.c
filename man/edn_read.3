@@ -27,7 +27,7 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "edn_read" "3" "2026-12-15" "edn.c 1.12.0" "EDN.C Manual"
+.TH "edn_read" "3" "2026-12-22" "edn.c 1.12.0" "EDN.C Manual"
 .nr HY 0
 .nh
 .SH Name
@@ -43,6 +43,9 @@ edn_result_t edn_read(const char *input, size_t length);
 edn_result_t edn_read_document(const char *input, size_t length);
 edn_result_t edn_read_with_options(const char *input, size_t length,
                                    const edn_parse_options_t *options);
+int edn_print_error(FILE *stream, const char *source,
+                    const char *input, size_t length,
+                    const edn_result_t *result);
 void edn_free(edn_value_t *value);
 bool edn_source_position(const edn_value_t *value,
                          size_t *start, size_t *end);
@@ -118,6 +121,25 @@ and \fBerror_end\fP is one past its last byte.
 In a position, \fBoffset\fP is a byte offset from the start of the input,
 starting at 0. \fBline\fP and \fBcolumn\fP start at 1. \fBcolumn\fP counts bytes,
 not characters, and only a line feed starts a new line.
+.SS Diagnostics
+.sp
+\fBedn_print_error()\fP writes a reader error to \fBstream\fP\&. Pass a filename
+or other label as \fBsource\fP, or \fBNULL\fP for \fB<input>\fP\&. Pass the same
+input and length used for the read. To print just the diagnostic header,
+pass \fBNULL\fP for \fBinput\fP\&. Errors without a source position omit the line,
+column and excerpt.
+.sp
+The caret marks the start of the error and tildes underline the rest of
+the range on that line. For a mismatched delimiter the caret points to
+the incorrect closer and shows which delimiter was expected. For an
+unterminated collection it points to the end of input. The original
+positions in \fBresult\fP remain unchanged.
+.sp
+The excerpt includes the preceding line when available and shows at most
+120 input bytes per line. Tabs expand to four spaces. Control bytes and
+invalid UTF\-8 bytes appear as hexadecimal escapes. The marker counts each
+printed Unicode code point as one column, so wide or combining characters
+may affect alignment. The header always uses byte columns.
 .SS Options
 .INDENT 0.0
 .INDENT 3.5
@@ -208,6 +230,11 @@ value.
 .sp
 All read functions return an \fBedn_result_t\fP as described above.
 .sp
+\fBedn_print_error()\fP returns 0 on success. A result with \fBEDN_OK\fP
+produces no output. A \fBNULL\fP stream or result returns
+\fB\-EDN_ERROR_INVALID_ARGUMENT\fP\&. A write failure returns
+\fB\-EDN_ERROR_IO_FAILURE\fP\&. The caller owns and flushes the stream.
+.sp
 \fBedn_source_position()\fP returns \fBtrue\fP, or \fBfalse\fP if \fBvalue\fP is
 \fBNULL\fP\&.
 .SH Errors
@@ -268,7 +295,7 @@ The input nests deeper than \fBmax_depth\fP\&.
 .UNINDENT
 .SH Examples
 .sp
-Report a syntax error with its position:
+Report a mismatched delimiter in a configuration file.
 .INDENT 0.0
 .INDENT 3.5
 .sp
@@ -278,13 +305,10 @@ Report a syntax error with its position:
 
 int main(void)
 {
-    const char *input = \(dq{:a 1\en :b [2 3}\(dq;
-    edn_result_t r = edn_read(input, 0);
+    const char *input = \(dq{:host \e\(dqlocalhost\e\(dq\en :ports [8080 8081}\(dq;
+    edn_result_t r = edn_read_document(input, 0);
     if (r.error != EDN_OK) {
-        printf(\(dqline %zu, column %zu: %s\en\(dq, r.error_start.line,
-               r.error_start.column, r.error_message);
-        printf(\(dqbytes %zu to %zu\en\(dq, r.error_start.offset,
-               r.error_end.offset);
+        edn_print_error(stderr, \(dqconfig.edn\(dq, input, 0, &r);
         return 1;
     }
     edn_free(r.value);
@@ -294,13 +318,15 @@ int main(void)
 .UNINDENT
 .UNINDENT
 .sp
-This prints:
+The program writes the following diagnostic to standard error.
 .INDENT 0.0
 .INDENT 3.5
 .sp
 .EX
-line 2, column 5: Mismatched closing delimiter in vector
-bytes 10 to 15
+config.edn:2:19: error: Mismatched closing delimiter in vector
+1 | {:host \(dqlocalhost\(dq
+2 |  :ports [8080 8081}
+  |                   ^ expected \(aq]\(aq
 .EE
 .UNINDENT
 .UNINDENT

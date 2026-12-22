@@ -74,6 +74,7 @@ endif()
 # Source files
 set(SOURCES
     src/edn.c
+    src/diagnostics.c
     src/arena.c
     src/simd.c
     src/string.c

@@ -596,7 +596,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser);
 /* SIMD number helper */
 const char* edn_simd_scan_digits(const char* ptr, const char* end);
 
-/* Character parsing function */
+size_t edn_decode_utf8_char(const char* ptr, const char* end, uint32_t* codepoint);
 edn_value_t* edn_read_character(edn_parser_t* parser);
 
 /* Identifier parsing functions */

@@ -113,7 +113,7 @@ static bool is_valid_single_char(char c) {
     return true;
 }
 
-static size_t decode_utf8_char(const char* ptr, const char* end, uint32_t* codepoint) {
+size_t edn_decode_utf8_char(const char* ptr, const char* end, uint32_t* codepoint) {
     const unsigned char* p = (const unsigned char*) ptr;
     size_t available = (size_t) (end - ptr);
     size_t length;
@@ -232,7 +232,7 @@ edn_value_t* edn_read_character(edn_parser_t* parser) {
 #endif
     } else if ((unsigned char) *ptr >= 0x80) {
         /* A character outside ASCII is written as itself, in UTF-8 */
-        size_t length = decode_utf8_char(ptr, end, &codepoint);
+        size_t length = edn_decode_utf8_char(ptr, end, &codepoint);
         if (length == 0) {
             edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,
                                  "Invalid UTF-8 sequence in character literal", start, ptr + 1);

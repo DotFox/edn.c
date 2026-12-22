@@ -9,7 +9,7 @@
 :Manual section: 3
 :Manual group: EDN.C Manual
 :Version: edn.c
-:Date: 2026-12-15
+:Date: 2026-12-22
 
 Synopsis
 ========
@@ -22,6 +22,9 @@ Synopsis
    edn_result_t edn_read_document(const char *input, size_t length);
    edn_result_t edn_read_with_options(const char *input, size_t length,
                                       const edn_parse_options_t *options);
+   int edn_print_error(FILE *stream, const char *source,
+                       const char *input, size_t length,
+                       const edn_result_t *result);
    void edn_free(edn_value_t *value);
    bool edn_source_position(const edn_value_t *value,
                             size_t *start, size_t *end);
@@ -92,6 +95,27 @@ and ``error_end`` is one past its last byte.
 In a position, ``offset`` is a byte offset from the start of the input,
 starting at 0. ``line`` and ``column`` start at 1. ``column`` counts bytes,
 not characters, and only a line feed starts a new line.
+
+Diagnostics
+-----------
+
+``edn_print_error()`` writes a reader error to ``stream``. Pass a filename
+or other label as ``source``, or ``NULL`` for ``<input>``. Pass the same
+input and length used for the read. To print just the diagnostic header,
+pass ``NULL`` for ``input``. Errors without a source position omit the line,
+column and excerpt.
+
+The caret marks the start of the error and tildes underline the rest of
+the range on that line. For a mismatched delimiter the caret points to
+the incorrect closer and shows which delimiter was expected. For an
+unterminated collection it points to the end of input. The original
+positions in ``result`` remain unchanged.
+
+The excerpt includes the preceding line when available and shows at most
+120 input bytes per line. Tabs expand to four spaces. Control bytes and
+invalid UTF-8 bytes appear as hexadecimal escapes. The marker counts each
+printed Unicode code point as one column, so wide or combining characters
+may affect alignment. The header always uses byte columns.
 
 Options
 -------
@@ -186,6 +210,11 @@ Return value
 
 All read functions return an ``edn_result_t`` as described above.
 
+``edn_print_error()`` returns 0 on success. A result with ``EDN_OK``
+produces no output. A ``NULL`` stream or result returns
+``-EDN_ERROR_INVALID_ARGUMENT``. A write failure returns
+``-EDN_ERROR_IO_FAILURE``. The caller owns and flushes the stream.
+
 ``edn_source_position()`` returns ``true``, or ``false`` if ``value`` is
 ``NULL``.
 
@@ -248,7 +277,7 @@ Errors
 Examples
 ========
 
-Report a syntax error with its position:
+Report a mismatched delimiter in a configuration file.
 
 .. code-block:: c
 
@@ -257,25 +286,24 @@ Report a syntax error with its position:
 
    int main(void)
    {
-       const char *input = "{:a 1\n :b [2 3}";
-       edn_result_t r = edn_read(input, 0);
+       const char *input = "{:host \"localhost\"\n :ports [8080 8081}";
+       edn_result_t r = edn_read_document(input, 0);
        if (r.error != EDN_OK) {
-           printf("line %zu, column %zu: %s\n", r.error_start.line,
-                  r.error_start.column, r.error_message);
-           printf("bytes %zu to %zu\n", r.error_start.offset,
-                  r.error_end.offset);
+           edn_print_error(stderr, "config.edn", input, 0, &r);
            return 1;
        }
        edn_free(r.value);
        return 0;
    }
 
-This prints:
+The program writes the following diagnostic to standard error.
 
 .. code-block:: text
 
-   line 2, column 5: Mismatched closing delimiter in vector
-   bytes 10 to 15
+   config.edn:2:19: error: Mismatched closing delimiter in vector
+   1 | {:host "localhost"
+   2 |  :ports [8080 8081}
+     |                   ^ expected ']'
 
 Read every value in a buffer. ``eof_value`` marks the end of the input, and
 ``edn_source_position()`` tells where the next value starts:

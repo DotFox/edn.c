@@ -41,8 +41,7 @@ the tree is in use. Only the root needs to be freed.
        const char *input = "{:name \"Alice\" :age 30}";
        edn_result_t r = edn_read_document(input, 0);
        if (r.error != EDN_OK) {
-           fprintf(stderr, "%zu:%zu: %s\n", r.error_start.line,
-                   r.error_start.column, r.error_message);
+           edn_print_error(stderr, NULL, input, 0, &r);
            return 1;
        }
 
@@ -111,7 +110,7 @@ Manual pages
 ============
 
 **edn_read**\ (3)
-   Reading a value, error reporting, parse options, reusable contexts, freeing.
+   Reading a value, formatted diagnostics, parse options, reusable contexts, freeing.
 
 **edn_type**\ (3)
    Value types, type predicates, booleans.
@@ -246,8 +245,8 @@ value, for example ``-EDN_ERROR_INVALID_ARGUMENT``, on failure.
    The writer cannot serialize the value.
 
 ``EDN_ERROR_INVALID_ARGUMENT``
-   A context read received a null context, or a writer or emitter argument
-   was invalid.
+   An argument to a context read, ``edn_print_error()``, the writer or the
+   emitter was invalid.
 
 ``EDN_ERROR_IO_FAILURE``
    Writing to a ``FILE`` failed.

@@ -136,6 +136,16 @@ EDN_API edn_result_t edn_read(const char* input, size_t length);
 EDN_API edn_result_t edn_read_document(const char* input, size_t length);
 
 /**
+ * Print a reader error with a source label, location and marked excerpt.
+ * Pass the original input and length (0 for a NUL-terminated string), or
+ * NULL to omit the excerpt. A NULL source label defaults to "<input>".
+ * Returns 0 on success, including EDN_OK results which print nothing,
+ * or -EDN_ERROR_INVALID_ARGUMENT or -EDN_ERROR_IO_FAILURE.
+ */
+EDN_API int edn_print_error(FILE* stream, const char* source, const char* input, size_t length,
+                            const edn_result_t* result);
+
+/**
  * Free the parsed root and all associated memory. Never free a child
  * separately. Values borrowed from a reader context belong to that context.
  *
