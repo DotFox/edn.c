@@ -144,8 +144,12 @@ values as follows:
   ``1N`` are three different values.
 - Floats compare by value, except that ``##NaN`` equals ``##NaN``. ``0.0``
   equals ``-0.0``.
-- Big integers and big decimals are compared as text: ``1.0M`` and ``1.00M``
-  are different.
+- Big integers compare by sign and digits in the same radix. The sign of
+  zero is ignored for both big integers and big decimals.
+- Big decimals must have the same value and scale. The scale is the number
+  of fractional digits minus the exponent. ``1M``, ``1.0M`` and ``1.00M``
+  are distinct. ``1.20e1M``, ``1.20E+01M`` and ``12.0M`` are equal.
+  These comparisons are exact even for very long exponents.
 - Strings are compared as they were written in the input, before escape
   sequences are decoded: a string with the escape ``\t`` differs from one
   with a literal tab character. A string read from a text block is compared

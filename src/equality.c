@@ -43,6 +43,111 @@ size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key
     return SIZE_MAX;
 }
 
+typedef struct {
+    const char* digits;
+    const char* end;
+    bool negative;
+} exponent_t;
+
+typedef struct {
+    const char* digits;
+    const char* end;
+    bool negative;
+    size_t fractional_digits;
+    exponent_t exponent;
+} exact_number_t;
+
+/* The unscaled coefficient keeps trailing zeros. Its scale is the number
+ * of fractional digits minus the exponent, so 1.20e1M and 12.0M agree. */
+static exact_number_t exact_number(const edn_value_t* value) {
+    exact_number_t n = {0};
+    if (value->type == EDN_TYPE_BIGINT) {
+        n.digits = value->as.bigint.digits;
+        n.end = n.digits + value->as.bigint.length;
+        n.negative = value->as.bigint.negative;
+    } else {
+        n.digits = value->as.bigdec.decimal;
+        n.end = n.digits + value->as.bigdec.length;
+        n.negative = value->as.bigdec.negative;
+        bool fractional = false;
+        for (const char* p = n.digits; p < n.end; p++) {
+            if (*p == 'e' || *p == 'E') {
+                n.exponent.end = n.end;
+                n.end = p;
+                const char* digits = p + 1;
+                if (digits < n.exponent.end && (*digits == '+' || *digits == '-')) {
+                    n.exponent.negative = *digits == '-';
+                    digits++;
+                }
+                n.exponent.digits = digits;
+                break;
+            }
+            if (*p == '.')
+                fractional = true;
+            else if (fractional && *p != '_')
+                n.fractional_digits++;
+        }
+    }
+
+    while (n.digits < n.end && (*n.digits == '0' || *n.digits == '.' || *n.digits == '_'))
+        n.digits++;
+    if (n.digits == n.end)
+        n.negative = false;
+    return n;
+}
+
+static int next_coefficient_digit(exact_number_t* n) {
+    while (n->digits < n->end) {
+        unsigned char c = (unsigned char) *n->digits++;
+        if (c != '.' && c != '_')
+            return c;
+    }
+    return -1;
+}
+
+static int next_exponent_digit(exponent_t* exp) {
+    while (exp->end != exp->digits) {
+        char c = *--exp->end;
+        if (c != '_')
+            return exp->negative ? '0' - c : c - '0';
+    }
+    return 0;
+}
+
+/* Subtract the two scales a digit at a time, starting at the units.
+ * The exponent text can exceed any machine integer. */
+static int compare_scale(exact_number_t* a, exact_number_t* b) {
+    ptrdiff_t carry = (ptrdiff_t) a->fractional_digits - (ptrdiff_t) b->fractional_digits;
+    int sign = 0;
+    while (a->exponent.end != a->exponent.digits || b->exponent.end != b->exponent.digits) {
+        int d = (int) (carry % 10) - next_exponent_digit(&a->exponent) +
+                next_exponent_digit(&b->exponent);
+        carry = carry / 10 + d / 10;
+        if (d % 10 != 0)
+            sign = d < 0 ? -1 : 1;
+    }
+    if (carry != 0)
+        return carry < 0 ? -1 : 1;
+    return sign;
+}
+
+static int compare_exact_numbers(const edn_value_t* left, const edn_value_t* right) {
+    if (left->type == EDN_TYPE_BIGINT && left->as.bigint.radix != right->as.bigint.radix)
+        return (int) left->as.bigint.radix - (int) right->as.bigint.radix;
+    exact_number_t a = exact_number(left);
+    exact_number_t b = exact_number(right);
+    if (a.negative != b.negative)
+        return a.negative ? -1 : 1;
+    for (;;) {
+        int x = next_coefficient_digit(&a);
+        int y = next_coefficient_digit(&b);
+        if (x != y)
+            return x - y;
+        if (x < 0)
+            return compare_scale(&a, &b);
+    }
+}
+
 /* The reader bounds the depth of the tree. A second cutoff here would
  * silently turn equal keys into distinct ones during lookup and parsing. */
 bool edn_value_equal(const edn_value_t* a, const edn_value_t* b) {
@@ -79,32 +184,9 @@ compare:
         case EDN_TYPE_INT:
             return a->as.integer == b->as.integer;
 
-        case EDN_TYPE_BIGINT: {
-            if (a->as.bigint.radix != b->as.bigint.radix) {
-                return false;
-            }
-            if (a->as.bigint.negative != b->as.bigint.negative) {
-                return false;
-            }
-
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            size_t len_a, len_b;
-            uint8_t radix_a, radix_b;
-            bool neg_a, neg_b;
-            const char* digits_a = edn_bigint_get(a, &len_a, &neg_a, &radix_a);
-            const char* digits_b = edn_bigint_get(b, &len_b, &neg_b, &radix_b);
-
-            if (len_a != len_b) {
-                return false;
-            }
-            return memcmp(digits_a, digits_b, len_a) == 0;
-#else
-            if (a->as.bigint.length != b->as.bigint.length) {
-                return false;
-            }
-            return memcmp(a->as.bigint.digits, b->as.bigint.digits, a->as.bigint.length) == 0;
-#endif
-        }
+        case EDN_TYPE_BIGINT:
+        case EDN_TYPE_BIGDEC:
+            return compare_exact_numbers(a, b) == 0;
 
         case EDN_TYPE_FLOAT:
             if (isnan(a->as.floating) && isnan(b->as.floating)) {
@@ -113,29 +195,6 @@ compare:
             /* IEEE 754 already treats +0.0 == -0.0 — consistent with hashing
              * which normalizes zero (see edn_value_hash_internal). */
             return a->as.floating == b->as.floating;
-
-        case EDN_TYPE_BIGDEC: {
-            if (a->as.bigdec.negative != b->as.bigdec.negative) {
-                return false;
-            }
-
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            size_t len_a, len_b;
-            bool neg_a, neg_b;
-            const char* decimal_a = edn_bigdec_get(a, &len_a, &neg_a);
-            const char* decimal_b = edn_bigdec_get(b, &len_b, &neg_b);
-
-            if (len_a != len_b) {
-                return false;
-            }
-            return memcmp(decimal_a, decimal_b, len_a) == 0;
-#else
-            if (a->as.bigdec.length != b->as.bigdec.length) {
-                return false;
-            }
-            return memcmp(a->as.bigdec.decimal, b->as.bigdec.decimal, a->as.bigdec.length) == 0;
-#endif
-        }
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
         case EDN_TYPE_RATIO:
@@ -324,55 +383,9 @@ int edn_value_compare(const void* a_ptr, const void* b_ptr) {
                 return 1;
             return 0;
 
-        case EDN_TYPE_BIGINT: {
-            if (a->as.bigint.radix != b->as.bigint.radix) {
-                return (int) a->as.bigint.radix - (int) b->as.bigint.radix;
-            }
-            if (a->as.bigint.negative != b->as.bigint.negative) {
-                return a->as.bigint.negative ? -1 : 1;
-            }
-
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            size_t len_a, len_b;
-            bool neg_a, neg_b;
-            uint8_t radix_a, radix_b;
-            const char* digits_a = edn_bigint_get(a, &len_a, &neg_a, &radix_a);
-            const char* digits_b = edn_bigint_get(b, &len_b, &neg_b, &radix_b);
-
-            if (len_a != len_b) {
-                return (int) (len_a - len_b);
-            }
-            return memcmp(digits_a, digits_b, len_a);
-#else
-            if (a->as.bigint.length != b->as.bigint.length) {
-                return (int) (a->as.bigint.length - b->as.bigint.length);
-            }
-            return memcmp(a->as.bigint.digits, b->as.bigint.digits, a->as.bigint.length);
-#endif
-        }
-
-        case EDN_TYPE_BIGDEC: {
-            if (a->as.bigdec.negative != b->as.bigdec.negative) {
-                return a->as.bigdec.negative ? -1 : 1;
-            }
-
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            size_t len_a, len_b;
-            bool neg_a, neg_b;
-            const char* decimal_a = edn_bigdec_get(a, &len_a, &neg_a);
-            const char* decimal_b = edn_bigdec_get(b, &len_b, &neg_b);
-
-            if (len_a != len_b) {
-                return (int) (len_a - len_b);
-            }
-            return memcmp(decimal_a, decimal_b, len_a);
-#else
-            if (a->as.bigdec.length != b->as.bigdec.length) {
-                return (int) (a->as.bigdec.length - b->as.bigdec.length);
-            }
-            return memcmp(a->as.bigdec.decimal, b->as.bigdec.decimal, a->as.bigdec.length);
-#endif
-        }
+        case EDN_TYPE_BIGINT:
+        case EDN_TYPE_BIGDEC:
+            return compare_exact_numbers(a, b);
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
         case EDN_TYPE_RATIO: {
@@ -527,26 +540,29 @@ static uint64_t edn_value_hash_internal(const edn_value_t* value) {
             break;
         }
 
-        case EDN_TYPE_BIGINT: {
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            /* Use cleaned digits for hashing */
-            size_t len;
-            bool neg;
-            uint8_t radix;
-            const char* digits = edn_bigint_get(value, &len, &neg, &radix);
-#else
-            size_t len = value->as.bigint.length;
-            bool neg = value->as.bigint.negative;
-            uint8_t radix = value->as.bigint.radix;
-            const char* digits = value->as.bigint.digits;
-#endif
-
-            hash ^= radix;
+        case EDN_TYPE_BIGINT:
+        case EDN_TYPE_BIGDEC: {
+            exact_number_t n = exact_number(value);
+            if (value->type == EDN_TYPE_BIGINT) {
+                hash ^= value->as.bigint.radix;
+                hash *= FNV_PRIME;
+            } else {
+                /* Only the hash reduces the scale modulo 2^64. A matching
+                 * fingerprint still requires an exact scale comparison. */
+                uint64_t scale = n.fractional_digits;
+                uint64_t place = 1;
+                while (n.exponent.end != n.exponent.digits) {
+                    scale -= (uint64_t) next_exponent_digit(&n.exponent) * place;
+                    place *= 10;
+                }
+                hash ^= scale;
+                hash *= FNV_PRIME;
+            }
+            hash ^= n.negative;
             hash *= FNV_PRIME;
-            hash ^= neg ? 1 : 0;
-            hash *= FNV_PRIME;
-            for (size_t i = 0; i < len; i++) {
-                hash ^= (uint8_t) digits[i];
+            int digit;
+            while ((digit = next_coefficient_digit(&n)) >= 0) {
+                hash ^= (unsigned) digit;
                 hash *= FNV_PRIME;
             }
             break;
@@ -569,27 +585,6 @@ static uint64_t edn_value_hash_internal(const edn_value_t* value) {
 
             for (size_t i = 0; i < sizeof(uint64_t); i++) {
                 hash ^= (val.u >> (i * 8)) & 0xFF;
-                hash *= FNV_PRIME;
-            }
-            break;
-        }
-
-        case EDN_TYPE_BIGDEC: {
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            /* Use cleaned decimal for hashing */
-            size_t len;
-            bool neg;
-            const char* decimal = edn_bigdec_get(value, &len, &neg);
-#else
-            size_t len = value->as.bigdec.length;
-            bool neg = value->as.bigdec.negative;
-            const char* decimal = value->as.bigdec.decimal;
-#endif
-
-            hash ^= neg ? 1 : 0;
-            hash *= FNV_PRIME;
-            for (size_t i = 0; i < len; i++) {
-                hash ^= (uint8_t) decimal[i];
                 hash *= FNV_PRIME;
             }
             break;

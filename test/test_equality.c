@@ -884,6 +884,86 @@ TEST(equal_tagged_nested_value) {
     edn_free(b);
 }
 
+TEST(exact_number_equality) {
+    const struct {
+        const char* left;
+        const char* right;
+        bool equal;
+    } cases[] = {
+        {"0N", "-0N", true},
+        {"0N", "0", false},
+        {"0N", "0M", false},
+        {"-42N", "42N", false},
+        {"-0.0M", "0.0M", true},
+        {"0.0M", "0.00M", false},
+        {"1M", "1.0M", false},
+        {"1.0M", "1.00M", false},
+        {"1.0e2M", "1.0E+002M", true},
+        {"1e-0M", "1M", true},
+        {"1e0M", "1E0M", true},
+        {"1.0e1M", "10M", true},
+        {"1.0e2M", "100M", false},
+        {"0.00120M", "1.20E-3M", true},
+        {"-0.00120M", "1.20E-3M", false},
+        {"-0.00e+1M", "0.0M", true},
+        {"100000000000000000000000.1M", "100000000000000000000000.2M", false},
+        {"1.2e100000000000000000000M", "12e99999999999999999999M", true},
+        {"1.2e-99999999999999999999M", "12e-100000000000000000000M", true},
+        {"1e18446744073709551616M", "1M", false},
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        {"1_234.50e+0_1M", "12345.0M", true},
+        {"0.0_0M", "0.0M", false},
+#endif
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        edn_value_t* a = parse_helper(cases[i].left);
+        edn_value_t* b = parse_helper(cases[i].right);
+        assert(a && b);
+        bool equal = cases[i].equal;
+        assert(edn_value_equal(a, b) == equal);
+        assert((edn_value_compare(&a, &b) == 0) == equal);
+        assert((edn_value_compare(&b, &a) == 0) == equal);
+        uint64_t ha = edn_value_hash(a);
+        uint64_t hb = edn_value_hash(b);
+        if (equal)
+            assert_uint_eq(ha, hb);
+        assert(edn_value_equal(a, b) == equal);
+        edn_free(a);
+        edn_free(b);
+    }
+}
+
+TEST(exact_number_keys) {
+    const char* forms[] = {
+        "{-0N :integer -0.0M :zero 1.0E+002M :decimal 1.0M :a 1.00M :b}",
+        "{-0N :integer -0.0M :zero 1.0E+002M :decimal 1.0M :a 1.00M :b "
+        "0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11}",
+    };
+    const char* keys[] = {"0N", "0.0M", "1.0e2M", "1.0M", "1.00M"};
+    for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+        edn_value_t* map = parse_helper(forms[i]);
+        assert(map);
+        for (size_t j = 0; j < sizeof(keys) / sizeof(keys[0]); j++) {
+            edn_value_t* key = parse_helper(keys[j]);
+            assert(key);
+            assert(edn_map_lookup(map, key) == edn_map_get_value(map, j));
+            edn_free(key);
+        }
+        edn_free(map);
+    }
+    edn_value_t* set = parse_helper("#{1.0M 1.00M -0N -0.0M 1.0E+002M}");
+    assert(set);
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        edn_value_t* key = parse_helper(keys[i]);
+        assert(edn_set_contains(set, key));
+        edn_free(key);
+    }
+    char* text = edn_write(set);
+    assert_str_eq(text, "#{1.0M 1.00M -0N -0.0M 1.0E+002M}");
+    free(text);
+    edn_free(set);
+}
+
 /* BigInt equality */
 TEST(equal_bigint) {
     edn_value_t* a = parse_helper("99999999999999999999999999999");
@@ -1302,6 +1382,8 @@ int main(void) {
     RUN_TEST(equal_tagged_nested_value);
 
     /* BigInt */
+    RUN_TEST(exact_number_equality);
+    RUN_TEST(exact_number_keys);
     RUN_TEST(equal_bigint);
     RUN_TEST(not_equal_bigint);
     RUN_TEST(not_equal_bigint_vs_int);

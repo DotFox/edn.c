@@ -124,9 +124,9 @@ Output format\&. Only zero and non\-zero are distinguished; the number is
 not used as a width.
 .TP
 .B \fBsort_unordered\fP
-Write the entries of maps sorted by key and the elements of sets sorted,
-so that equal values always produce the same text. The order is that of
-the bytes of the written keys and elements. Without this option entries
+Sort map entries by key and set elements by the bytes of their written
+representations. Sorting preserves differences in numeric spelling,
+such as \fB1e2M\fP and \fB1E+02M\fP\&. Without this option entries
 and elements are written in the order in which they are stored, which
 for parsed values is the order of the input.
 .TP

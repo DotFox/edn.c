@@ -97,9 +97,9 @@ that should differ from the defaults.
    not used as a width.
 
 ``sort_unordered``
-   Write the entries of maps sorted by key and the elements of sets sorted,
-   so that equal values always produce the same text. The order is that of
-   the bytes of the written keys and elements. Without this option entries
+   Sort map entries by key and set elements by the bytes of their written
+   representations. Sorting preserves differences in numeric spelling,
+   such as ``1e2M`` and ``1E+02M``. Without this option entries
    and elements are written in the order in which they are stored, which
    for parsed values is the order of the input.
 

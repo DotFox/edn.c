@@ -203,6 +203,9 @@ TEST(collection_duplicates_at_algorithm_thresholds) {
         {"#{%zu -1}", "#{-1 0}"},
         {"{:a %zu :b -1}", "{:b -1 :a 0}"},
         {"#tag [%zu]", "#tag [0]"},
+        {"%zuN", "-0N"},
+        {"%zu.0M", "-0.0M"},
+        {"1.%zue2M", "1.0E+002M"},
     };
     char input[32768];
 
