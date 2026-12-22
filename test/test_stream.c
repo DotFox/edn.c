@@ -10,6 +10,7 @@ typedef struct {
     const char* input;
     size_t action_at;
     edn_reader_action_t action;
+    bool ranges;
 } capture_t;
 
 static void check_position(const char* input, edn_error_position_t pos) {
@@ -30,7 +31,13 @@ static void check_position(const char* input, edn_error_position_t pos) {
 static void record_event(const edn_event_t* e, capture_t* capture) {
     check_position(capture->input, e->start);
     check_position(capture->input, e->end);
+    check_position(capture->input, e->form_start);
+    assert(e->form_start.offset <= e->start.offset);
     assert(e->end.offset > e->start.offset);
+    if (e->kind == EDN_EVENT_SKIPPED) {
+        assert(!e->value && e->type == EDN_TYPE_NIL);
+        assert(e->form_start.offset == e->start.offset);
+    }
     const char* token = capture->input + e->start.offset;
     size_t n = e->end.offset - e->start.offset;
     if (e->value) {
@@ -66,10 +73,16 @@ static void record_event(const edn_event_t* e, capture_t* capture) {
                 assert(false);
         }
     }
-    assert(capture->used + n + 4 < sizeof(capture->text));
+    if (capture->ranges) {
+        token = capture->input + e->form_start.offset;
+        n = e->end.offset - e->form_start.offset;
+    }
+    assert(capture->used + n + 5 < sizeof(capture->text));
     if (capture->used)
         capture->text[capture->used++] = ' ';
     capture->text[capture->used++] = (char) ('0' + e->depth);
+    if (e->kind == EDN_EVENT_SKIPPED)
+        capture->text[capture->used++] = '!';
     memcpy(capture->text + capture->used, token, n);
     capture->used += n;
     if (e->is_map_key)
@@ -84,12 +97,15 @@ static edn_reader_action_t capture_event(const edn_event_t* e, void* context) {
     return capture->events == capture->action_at ? capture->action : EDN_READER_CONTINUE;
 }
 
-static void check_splits(const char* input, size_t at, edn_reader_action_t action,
-                         const char* expected) {
+static void check_events(const char* input, size_t at, edn_reader_action_t action,
+                         const char* expected, bool ranges) {
     size_t length = strlen(input);
     for (size_t split = 0; split <= length; split++) {
-        capture_t capture = {.input = input, .action_at = at, .action = action};
-        edn_reader_t* reader = edn_reader_create(capture_event, &capture, 0);
+        capture_t capture = {.input = input, .action_at = at, .action = action, .ranges = ranges};
+        edn_reader_options_t options = {.struct_size = sizeof(options), .report_skips = true};
+        edn_reader_t* reader =
+            ranges ? edn_reader_create_with_options(capture_event, &capture, &options)
+                   : edn_reader_create(capture_event, &capture, 0);
         assert(reader);
         if (!split) {
             for (size_t i = 0; i < length; i++) {
@@ -105,6 +121,27 @@ static void check_splits(const char* input, size_t at, edn_reader_action_t actio
         edn_reader_destroy(reader);
         assert_str_eq(capture.text, expected);
     }
+}
+
+static void check_splits(const char* input, size_t at, edn_reader_action_t action,
+                         const char* expected) {
+    check_events(input, at, action, expected, false);
+}
+
+TEST(form_ranges) {
+    check_events("#a #b [1]", 0, EDN_READER_CONTINUE, "0#a 0#b 0[ 11 0#a #b [1]", true);
+    check_events(" #a #_2 3", 0, EDN_READER_CONTINUE, "0#a 0#a #_2 3", true);
+    check_events("{:x #_1 #tag [2\n3] :y 4}", 2, EDN_READER_SKIP_NEXT,
+                 "0{ 1:x* 1!#tag [2\n3] 1:y* 14 0{:x #_1 #tag [2\n3] :y 4}", true);
+    check_events("[#x 1 2]", 2, EDN_READER_SKIP_NEXT, "0[ 1#x 1!#x 1 12 0[#x 1 2]", true);
+    check_events("{[1] 2 :x #_3 4}", 1, EDN_READER_SKIP_REST,
+                 "0{ 1![1]* 1!2 1!:x* 1!4 0{[1] 2 :x #_3 4}", true);
+    check_events("1 [2] 3", 1, EDN_READER_SKIP_REST, "01 0![2] 0!3", true);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    check_events("^:a #:ns {:x 2}", 0, EDN_READER_CONTINUE,
+                 "0^ 0:a 0#:ns 0{ 1:x* 12 0^:a #:ns {:x 2}", true);
+    check_events("[#:ns{}]", 1, EDN_READER_SKIP_NEXT, "0[ 1!#:ns{} 0[#:ns{}]", true);
+#endif
 }
 
 TEST(streaming) {
@@ -252,6 +289,7 @@ TEST(text_block) {
 
 int main(void) {
     RUN_TEST(streaming);
+    RUN_TEST(form_ranges);
     RUN_TEST(boundaries);
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);

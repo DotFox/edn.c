@@ -23,6 +23,8 @@ Synopsis
 
    edn_reader_t *edn_reader_create(edn_event_fn callback, void *context,
                                    size_t max_depth);
+   edn_reader_t *edn_reader_create_with_options(
+       edn_event_fn callback, void *context, const edn_reader_options_t *options);
    edn_result_t edn_reader_feed(edn_reader_t *reader, const char *input,
                                 size_t length);
    edn_result_t edn_reader_finish(edn_reader_t *reader);
@@ -34,6 +36,12 @@ Description
 Use this reader to process zero or more EDN forms as bytes arrive.
 The reader calls ``callback(event, context)`` synchronously, including
 inside collections that are still open. It builds no collection tree.
+
+For additional options, zero-initialize an ``edn_reader_options_t``, set
+``struct_size`` to its size in bytes and pass it to
+``edn_reader_create_with_options()``. The reader copies the settings.
+A NULL options pointer selects the defaults. The ``max_depth`` field
+has the same meaning as the argument to ``edn_reader_create()``.
 
 Pass each chunk once to ``edn_reader_feed()``. The length is an exact byte
 count. A zero-length feed does nothing. Chunks can end anywhere, even
@@ -68,6 +76,13 @@ The ``kind`` field of ``edn_event_t`` identifies the event.
    follows with keys as written. The reader leaves metadata attachment
    and namespace expansion to the caller.
 
+``EDN_EVENT_SKIPPED``
+   Set ``options.report_skips`` to true to receive a single event for each
+   form skipped by ``EDN_READER_SKIP_NEXT`` or ``EDN_READER_SKIP_REST``.
+   Nested contents and ``#_`` discards produce no events. The type is
+   ``EDN_TYPE_NIL`` and the value is NULL. A skip of the remaining collection
+   stays in effect until the collection closes.
+
 The event, its value and all views into that value are borrowed for
 the callback only. Copy any data you want to keep. Never free the value.
 
@@ -79,6 +94,15 @@ the end event for a collection key.
 ``start`` and ``end`` delimit the event's token in the stream. The end
 position is exclusive. Offsets count bytes from zero. Lines and byte
 columns start at one. Only LF advances the line number.
+
+For ``EDN_EVENT_VALUE``, ``EDN_EVENT_END`` and ``EDN_EVENT_SKIPPED``,
+the range from ``form_start`` to ``end`` covers the complete form, including
+any tag, namespace or metadata prefixes. For example, on the closing
+bracket of ``#point [1 2]``, ``start`` points at the bracket and
+``form_start`` points at the hash. On skipped events both start positions
+refer to the whole form, even when a prefix has already been delivered.
+To extract the bytes, retain the corresponding input or seek back to
+``form_start.offset`` in the source.
 
 Callback actions
 ================

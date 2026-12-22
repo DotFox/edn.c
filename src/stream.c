@@ -62,7 +62,7 @@ struct edn_reader {
     unsigned quotes;
     bool escaped;
 #endif
-    bool busy, done;
+    bool busy, done, report_skips;
     edn_result_t result;
 };
 
@@ -116,14 +116,17 @@ static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
 }
 
 static void stream_event(edn_reader_t* r, edn_event_kind_t kind, edn_type_t type,
-                         const edn_value_t* value, bool key) {
-    edn_event_t event = {kind, type, value, r->collections, key, r->start, r->pos};
+                         const edn_value_t* value, bool key, edn_error_position_t form_start) {
+    edn_event_t event = {kind, type, value, r->collections, key, r->start, r->pos, form_start};
+    if (kind == EDN_EVENT_SKIPPED)
+        event.start = form_start;
     edn_reader_action_t action = r->callback(&event, r->context);
     switch (action) {
         case EDN_READER_CONTINUE:
             break;
         case EDN_READER_SKIP_NEXT:
-            r->frames[r->top].skip = action;
+            if (r->frames[r->top].skip != EDN_READER_SKIP_REST)
+                r->frames[r->top].skip = action;
             break;
         case EDN_READER_SKIP_REST:
             for (size_t i = r->top;; i--) {
@@ -134,6 +137,7 @@ static void stream_event(edn_reader_t* r, edn_event_kind_t kind, edn_type_t type
             break;
         case EDN_READER_ABORT:
             stream_error(r, EDN_ERROR_ABORTED, "Reader callback aborted");
+            r->result.error_start = event.start;
             break;
         default:
             stream_error(r, EDN_ERROR_INVALID_ARGUMENT, "Invalid reader callback action");
@@ -143,17 +147,21 @@ static void stream_event(edn_reader_t* r, edn_event_kind_t kind, edn_type_t type
 /* A prefixed form occupies one slot in its parent. A discard occupies none,
  * so a pending skip must survive any number of intervening discards. */
 static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t type,
-                            const edn_value_t* value) {
+                            const edn_value_t* value, edn_error_position_t form_start) {
     bool hidden = stream_mode(r) != STREAM_DELIVER;
+    bool skipped = false;
     for (;;) {
         stream_frame_t* frame = &r->frames[r->top];
         if (frame->kind == FRAME_DISCARD) {
             r->top--;
             return;
         }
+        if (frame->skip != EDN_READER_CONTINUE)
+            skipped = true;
         if (frame->skip == EDN_READER_SKIP_NEXT)
             frame->skip = EDN_READER_CONTINUE;
         if (frame->kind == FRAME_PREFIX) {
+            form_start = frame->start;
             r->top--;
             continue;
         }
@@ -169,7 +177,9 @@ static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t 
             frame->needs_value = key;
         }
         if (!hidden)
-            stream_event(r, event, type, value, key);
+            stream_event(r, event, type, value, key, form_start);
+        else if (skipped && r->report_skips)
+            stream_event(r, EDN_EVENT_SKIPPED, EDN_TYPE_NIL, NULL, key, form_start);
         return;
     }
 }
@@ -185,7 +195,7 @@ static void stream_open(edn_reader_t* r, edn_type_t type) {
     }
 #endif
     if (stream_mode(r) == STREAM_DELIVER)
-        stream_event(r, EDN_EVENT_BEGIN, type, NULL, false);
+        stream_event(r, EDN_EVENT_BEGIN, type, NULL, false, r->start);
     r->collections++;
 }
 
@@ -259,7 +269,7 @@ static void stream_close(edn_reader_t* r, char c) {
     }
     r->collections--;
     r->top--;
-    stream_complete(r, EDN_EVENT_END, type, NULL);
+    stream_complete(r, EDN_EVENT_END, type, NULL, frame->start);
 }
 
 static bool stream_save(edn_reader_t* r, const char* data, size_t n) {
@@ -327,7 +337,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
         if (value && value->type != EDN_TYPE_SYMBOL) {
             stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Tagged literal must be a symbol");
         } else if (stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL) && stream_mode(r) == STREAM_DELIVER) {
-            stream_event(r, EDN_EVENT_TAG, value->type, value, false);
+            stream_event(r, EDN_EVENT_TAG, value->type, value, false, r->start);
         }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     } else if (state == STREAM_NAMESPACE) {
@@ -337,11 +347,11 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
         } else {
             r->namespace_start = r->start;
             if (stream_mode(r) == STREAM_DELIVER)
-                stream_event(r, EDN_EVENT_NAMESPACE, value->type, value, false);
+                stream_event(r, EDN_EVENT_NAMESPACE, value->type, value, false, r->start);
         }
 #endif
     } else {
-        stream_complete(r, EDN_EVENT_VALUE, edn_type(value), value);
+        stream_complete(r, EDN_EVENT_VALUE, edn_type(value), value, r->start);
     }
 }
 
@@ -425,7 +435,7 @@ static void stream_start(edn_reader_t* r, unsigned char c) {
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
         case '^':
             if (stream_push(r, FRAME_META, EDN_TYPE_NIL) && stream_mode(r) == STREAM_DELIVER)
-                stream_event(r, EDN_EVENT_META, EDN_TYPE_NIL, NULL, false);
+                stream_event(r, EDN_EVENT_META, EDN_TYPE_NIL, NULL, false, r->start);
             break;
 #endif
         default:
@@ -622,6 +632,12 @@ static void stream_eof(edn_reader_t* r) {
 }
 
 edn_reader_t* edn_reader_create(edn_event_fn callback, void* context, size_t max_depth) {
+    edn_reader_options_t options = {.struct_size = sizeof(options), .max_depth = max_depth};
+    return edn_reader_create_with_options(callback, context, &options);
+}
+
+edn_reader_t* edn_reader_create_with_options(edn_event_fn callback, void* context,
+                                             const edn_reader_options_t* options) {
     if (!callback)
         return NULL;
     edn_reader_t* r = calloc(1, sizeof(*r));
@@ -636,7 +652,15 @@ edn_reader_t* edn_reader_create(edn_event_fn callback, void* context, size_t max
     }
     r->callback = callback;
     r->context = context;
-    r->max_depth = max_depth ? max_depth : EDN_DEFAULT_MAX_DEPTH;
+    r->max_depth = EDN_DEFAULT_MAX_DEPTH;
+    if (options) {
+        size_t size = options->struct_size ? options->struct_size : sizeof(*options);
+        if (size >= offsetof(edn_reader_options_t, max_depth) + sizeof(options->max_depth) &&
+            options->max_depth)
+            r->max_depth = options->max_depth;
+        if (size >= offsetof(edn_reader_options_t, report_skips) + sizeof(options->report_skips))
+            r->report_skips = options->report_skips;
+    }
     r->pos = (edn_error_position_t) {0, 1, 1};
     return r;
 }

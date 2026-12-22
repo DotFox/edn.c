@@ -44,6 +44,8 @@ typedef edn_reader_action_t (*edn_event_fn)(const edn_event_t *event,
 
 edn_reader_t *edn_reader_create(edn_event_fn callback, void *context,
                                 size_t max_depth);
+edn_reader_t *edn_reader_create_with_options(
+    edn_event_fn callback, void *context, const edn_reader_options_t *options);
 edn_result_t edn_reader_feed(edn_reader_t *reader, const char *input,
                              size_t length);
 edn_result_t edn_reader_finish(edn_reader_t *reader);
@@ -56,6 +58,12 @@ void edn_reader_destroy(edn_reader_t *reader);
 Use this reader to process zero or more EDN forms as bytes arrive.
 The reader calls \fBcallback(event, context)\fP synchronously, including
 inside collections that are still open. It builds no collection tree.
+.sp
+For additional options, zero\-initialize an \fBedn_reader_options_t\fP, set
+\fBstruct_size\fP to its size in bytes and pass it to
+\fBedn_reader_create_with_options()\fP\&. The reader copies the settings.
+A NULL options pointer selects the defaults. The \fBmax_depth\fP field
+has the same meaning as the argument to \fBedn_reader_create()\fP\&.
 .sp
 Pass each chunk once to \fBedn_reader_feed()\fP\&. The length is an exact byte
 count. A zero\-length feed does nothing. Chunks can end anywhere, even
@@ -88,6 +96,13 @@ and its target. The caret event has type \fBEDN_TYPE_NIL\fP and a NULL
 value. A map namespace event carries the namespace keyword. Its map
 follows with keys as written. The reader leaves metadata attachment
 and namespace expansion to the caller.
+.TP
+.B \fBEDN_EVENT_SKIPPED\fP
+Set \fBoptions.report_skips\fP to true to receive a single event for each
+form skipped by \fBEDN_READER_SKIP_NEXT\fP or \fBEDN_READER_SKIP_REST\fP\&.
+Nested contents and \fB#_\fP discards produce no events. The type is
+\fBEDN_TYPE_NIL\fP and the value is NULL. A skip of the remaining collection
+stays in effect until the collection closes.
 .UNINDENT
 .sp
 The event, its value and all views into that value are borrowed for
@@ -101,6 +116,15 @@ the end event for a collection key.
 \fBstart\fP and \fBend\fP delimit the event\(aqs token in the stream. The end
 position is exclusive. Offsets count bytes from zero. Lines and byte
 columns start at one. Only LF advances the line number.
+.sp
+For \fBEDN_EVENT_VALUE\fP, \fBEDN_EVENT_END\fP and \fBEDN_EVENT_SKIPPED\fP,
+the range from \fBform_start\fP to \fBend\fP covers the complete form, including
+any tag, namespace or metadata prefixes. For example, on the closing
+bracket of \fB#point [1 2]\fP, \fBstart\fP points at the bracket and
+\fBform_start\fP points at the hash. On skipped events both start positions
+refer to the whole form, even when a prefix has already been delivered.
+To extract the bytes, retain the corresponding input or seek back to
+\fBform_start.offset\fP in the source.
 .SH Callback actions
 .INDENT 0.0
 .TP

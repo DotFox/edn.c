@@ -942,6 +942,7 @@ typedef enum {
     EDN_EVENT_META,
     EDN_EVENT_NAMESPACE,
 #endif
+    EDN_EVENT_SKIPPED
 } edn_event_kind_t;
 
 typedef struct {
@@ -952,6 +953,7 @@ typedef struct {
     bool is_map_key;          /* This event completes a map key. */
     edn_error_position_t start;
     edn_error_position_t end;
+    edn_error_position_t form_start; /* Start of the complete form, including prefixes. */
 } edn_event_t;
 
 typedef enum {
@@ -963,8 +965,16 @@ typedef enum {
 
 typedef edn_reader_action_t (*edn_event_fn)(const edn_event_t* event, void* context);
 
+typedef struct {
+    size_t struct_size; /* Zero means the full current struct. */
+    size_t max_depth;
+    bool report_skips; /* Emit EDN_EVENT_SKIPPED for each explicitly skipped form. */
+} edn_reader_options_t;
+
 /* A zero max_depth selects the default. Zero-length feeds are no-ops. */
 EDN_API edn_reader_t* edn_reader_create(edn_event_fn callback, void* context, size_t max_depth);
+EDN_API edn_reader_t* edn_reader_create_with_options(edn_event_fn callback, void* context,
+                                                     const edn_reader_options_t* options);
 EDN_API edn_result_t edn_reader_feed(edn_reader_t* reader, const char* input, size_t length);
 EDN_API edn_result_t edn_reader_finish(edn_reader_t* reader);
 EDN_API void edn_reader_destroy(edn_reader_t* reader);
