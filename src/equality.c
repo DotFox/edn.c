@@ -9,46 +9,7 @@
 
 #include "edn_internal.h"
 
-/* Maximum recursion depth to prevent stack overflow */
-#define MAX_RECURSION_DEPTH 100
-
-/* Forward declarations */
-static bool edn_value_equal_internal(const edn_value_t* a, const edn_value_t* b, int depth);
-static uint64_t edn_value_hash_internal(const edn_value_t* value);
-
-bool edn_value_can_index(const edn_value_t* value, int depth) {
-    if (value == NULL || depth >= MAX_RECURSION_DEPTH) {
-        return false;
-    }
-    switch (value->type) {
-        case EDN_TYPE_EXTERNAL:
-            return false;
-        case EDN_TYPE_LIST:
-        case EDN_TYPE_VECTOR:
-        case EDN_TYPE_SET:
-            for (size_t i = 0; i < value->as.list.count; i++) {
-                if (!edn_value_can_index(value->as.list.elements[i], depth + 1)) {
-                    return false;
-                }
-            }
-            return true;
-        case EDN_TYPE_MAP:
-            for (size_t i = 0; i < value->as.map.count; i++) {
-                if (!edn_value_can_index(value->as.map.keys[i], depth + 1) ||
-                    !edn_value_can_index(value->as.map.values[i], depth + 1)) {
-                    return false;
-                }
-            }
-            return true;
-        case EDN_TYPE_TAGGED:
-            return edn_value_can_index(value->as.tagged.value, depth + 1);
-        default:
-            return true;
-    }
-}
-
-static size_t edn_collection_find_internal(const edn_value_t* collection, const edn_value_t* key,
-                                           int depth) {
+size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key) {
     bool is_map = collection->type == EDN_TYPE_MAP;
     size_t count = is_map ? collection->as.map.count : collection->as.set.count;
     edn_value_t* const* keys = is_map ? collection->as.map.keys : collection->as.set.elements;
@@ -60,14 +21,13 @@ static size_t edn_collection_find_internal(const edn_value_t* collection, const 
             *cache = edn_build_index(collection->arena, keys, count, NULL);
         }
         edn_collection_index_t* index = *cache;
-        if (index->capacity != 0 && edn_value_can_index(key, 0)) {
+        if (index->capacity != 0 && edn_value_can_index(key, true)) {
             uint32_t hash = edn_index_hash(key);
             size_t slot = hash & (index->capacity - 1);
             size_t position;
             while ((position = edn_index_slot(index, count, slot)) != 0) {
                 size_t i = position - 1;
-                if (edn_index_hash(keys[i]) == hash &&
-                    edn_value_equal_internal(keys[i], key, depth)) {
+                if (edn_index_hash(keys[i]) == hash && edn_value_equal(keys[i], key)) {
                     return i;
                 }
                 slot = (slot + 1) & (index->capacity - 1);
@@ -76,48 +36,22 @@ static size_t edn_collection_find_internal(const edn_value_t* collection, const 
         }
     }
     for (size_t i = 0; i < count; i++) {
-        if (edn_value_equal_internal(keys[i], key, depth)) {
+        if (edn_value_equal(keys[i], key)) {
             return i;
         }
     }
     return SIZE_MAX;
 }
 
-size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key) {
-    return edn_collection_find_internal(collection, key, 0);
-}
-
-/**
- * Deep structural equality comparison.
- * 
- * Returns true if two values are equal according to EDN semantics:
- * - nil == nil
- * - Booleans: true == true, false == false
- * - Numbers: Compare by value (NaN == NaN in EDN semantics)
- * - Characters: Compare Unicode codepoints
- * - Strings: Compare raw bytes (zero-copy, no decoding)
- * - Symbols/Keywords: Compare namespace and name
- * - Lists/Vectors: Element-wise comparison in order
- * - Sets/Maps: Order-independent comparison
- * - Tagged: Compare tag and value recursively
- * 
- * Uses cached hashes for fast inequality detection. Prevents stack overflow
- * via MAX_RECURSION_DEPTH limit.
- */
+/* The reader bounds the depth of the tree. A second cutoff here would
+ * silently turn equal keys into distinct ones during lookup and parsing. */
 bool edn_value_equal(const edn_value_t* a, const edn_value_t* b) {
-    return edn_value_equal_internal(a, b, 0);
-}
-
-static bool edn_value_equal_internal(const edn_value_t* a, const edn_value_t* b, int depth) {
+compare:
     if (a == b) {
         return true;
     }
 
     if (a == NULL || b == NULL) {
-        return false;
-    }
-
-    if (depth >= MAX_RECURSION_DEPTH) {
         return false;
     }
 
@@ -129,7 +63,6 @@ static bool edn_value_equal_internal(const edn_value_t* a, const edn_value_t* b,
         }
     }
 
-    /* Cast away const for hash caching (logically const operation) */
     if (a->cached_hash != 0 && b->cached_hash != 0) {
         if (a->cached_hash != b->cached_hash) {
             return false;
@@ -278,72 +211,62 @@ static bool edn_value_equal_internal(const edn_value_t* a, const edn_value_t* b,
 
         case EDN_TYPE_LIST:
         case EDN_TYPE_VECTOR: {
-            size_t count_a = a->as.list.count;
-            size_t count_b = b->as.list.count;
-
-            if (count_a != count_b) {
+            size_t count = a->as.list.count;
+            if (count != b->as.list.count)
                 return false;
-            }
-
-            edn_value_t** elements_a = a->as.list.elements;
-            edn_value_t** elements_b = b->as.list.elements;
-
-            for (size_t i = 0; i < count_a; i++) {
-                if (!edn_value_equal_internal(elements_a[i], elements_b[i], depth + 1)) {
+            if (!count)
+                return true;
+            for (size_t i = 0; i + 1 < count; i++) {
+                if (!edn_value_equal(a->as.list.elements[i], b->as.list.elements[i]))
                     return false;
-                }
             }
-
-            return true;
+            a = a->as.list.elements[count - 1];
+            b = b->as.list.elements[count - 1];
+            goto compare;
         }
 
         case EDN_TYPE_SET: {
-            if (a->as.set.count != b->as.set.count) {
-                return false;
-            }
-
             size_t count = a->as.set.count;
-
-            for (size_t i = 0; i < count; i++) {
-                edn_value_t* elem_a = a->as.set.elements[i];
-
-                if (edn_collection_find_internal(b, elem_a, depth + 1) == SIZE_MAX) {
-                    return false;
-                }
+            if (count != b->as.set.count)
+                return false;
+            if (count == 1) {
+                a = a->as.set.elements[0];
+                b = b->as.set.elements[0];
+                goto compare;
             }
-
+            for (size_t i = 0; i < count; i++) {
+                if (edn_collection_find(b, a->as.set.elements[i]) == SIZE_MAX)
+                    return false;
+            }
             return true;
         }
 
         case EDN_TYPE_MAP: {
-            if (a->as.map.count != b->as.map.count) {
-                return false;
-            }
-
             size_t count = a->as.map.count;
-
+            if (count != b->as.map.count)
+                return false;
             for (size_t i = 0; i < count; i++) {
-                edn_value_t* key_a = a->as.map.keys[i];
-                edn_value_t* val_a = a->as.map.values[i];
-
-                size_t j = edn_collection_find_internal(b, key_a, depth + 1);
-                if (j == SIZE_MAX ||
-                    !edn_value_equal_internal(val_a, b->as.map.values[j], depth + 1)) {
+                size_t j = edn_collection_find(b, a->as.map.keys[i]);
+                if (j == SIZE_MAX)
                     return false;
+                if (i + 1 == count) {
+                    a = a->as.map.values[i];
+                    b = b->as.map.values[j];
+                    goto compare;
                 }
+                if (!edn_value_equal(a->as.map.values[i], b->as.map.values[j]))
+                    return false;
             }
-
             return true;
         }
 
         case EDN_TYPE_TAGGED:
-            if (a->as.tagged.tag_length != b->as.tagged.tag_length) {
+            if (a->as.tagged.tag_length != b->as.tagged.tag_length ||
+                memcmp(a->as.tagged.tag, b->as.tagged.tag, a->as.tagged.tag_length) != 0)
                 return false;
-            }
-            if (memcmp(a->as.tagged.tag, b->as.tagged.tag, a->as.tagged.tag_length) != 0) {
-                return false;
-            }
-            return edn_value_equal_internal(a->as.tagged.value, b->as.tagged.value, depth + 1);
+            a = a->as.tagged.value;
+            b = b->as.tagged.value;
+            goto compare;
 
         case EDN_TYPE_EXTERNAL: {
             if (a->as.external.type_id != b->as.external.type_id) {

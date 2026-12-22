@@ -159,7 +159,7 @@ values as follows:
   **edn_external_create**\ (3).
 - Metadata is ignored.
 
-Values nested more than 100 levels deep are never considered equal.
+The same rules apply at every nesting depth accepted by the reader.
 
 Return value
 ============

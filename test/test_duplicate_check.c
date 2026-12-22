@@ -141,6 +141,56 @@ TEST(map_same_key_different_value_rejected) {
     assert(result.value == NULL);
 }
 
+static void nested_key(char* key, size_t depth, char open, char leaf, char close) {
+    memset(key, open, depth);
+    key[depth] = leaf;
+    memset(key + depth + 1, close, depth);
+    key[2 * depth + 1] = '\0';
+}
+
+TEST(deep_collection_keys) {
+    enum { max_depth = 160 };
+    const size_t depths[] = {99, 100, 101, max_depth};
+    const char* map_entries[] = {
+        "", "0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13 14 14 15 15"};
+    const char* set_entries[] = {"", "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15"};
+    char vector[2 * max_depth + 2], list[sizeof(vector)], other[sizeof(vector)];
+    char input[2 * sizeof(vector) + 128];
+    for (size_t i = 0; i < sizeof(depths) / sizeof(depths[0]); i++) {
+        nested_key(vector, depths[i], '[', '1', ']');
+        nested_key(list, depths[i], '(', '1', ')');
+        nested_key(other, depths[i], '[', '2', ']');
+        edn_result_t missing = edn_read_document(other, 0);
+        assert(missing.error == EDN_OK);
+        edn_result_t key = edn_read_document(list, 0);
+        assert(key.error == EDN_OK);
+
+        for (int indexed = 0; indexed <= 1; indexed++) {
+            snprintf(input, sizeof(input), "{%s %s true}", map_entries[indexed], vector);
+            edn_result_t map = edn_read_document(input, 0);
+            assert(map.error == EDN_OK);
+            assert(edn_map_lookup(map.value, key.value));
+            assert(!edn_map_lookup(map.value, missing.value));
+            edn_free(map.value);
+
+            snprintf(input, sizeof(input), "#{%s %s}", set_entries[indexed], vector);
+            edn_result_t set = edn_read_document(input, 0);
+            assert(set.error == EDN_OK);
+            assert(edn_set_contains(set.value, key.value));
+            assert(!edn_set_contains(set.value, missing.value));
+            edn_free(set.value);
+
+            snprintf(input, sizeof(input), "{%s %s true %s false}", map_entries[indexed], vector,
+                     list);
+            assert(edn_read_document(input, 0).error == EDN_ERROR_DUPLICATE_KEY);
+            snprintf(input, sizeof(input), "#{%s %s %s}", set_entries[indexed], vector, list);
+            assert(edn_read_document(input, 0).error == EDN_ERROR_DUPLICATE_ELEMENT);
+        }
+        edn_free(key.value);
+        edn_free(missing.value);
+    }
+}
+
 TEST(collection_duplicates_at_algorithm_thresholds) {
     const size_t counts[] = {16, 17, 1000, 1001};
     const struct {
@@ -217,6 +267,7 @@ int main(void) {
     RUN_TEST(large_set_duplicate_at_end);
     RUN_TEST(set_mixed_types_no_duplicates);
     RUN_TEST(map_same_key_different_value_rejected);
+    RUN_TEST(deep_collection_keys);
     RUN_TEST(collection_duplicates_at_algorithm_thresholds);
 
     TEST_SUMMARY("duplicate detection");

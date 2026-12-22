@@ -10,32 +10,32 @@
 
 static edn_collection_index_t unindexed = {0};
 
-static bool edn_value_has_consistent_hash(const edn_value_t* value) {
+bool edn_value_can_index(const edn_value_t* value, bool retained) {
     if (value == NULL) {
         return false;
     }
     switch (value->type) {
         case EDN_TYPE_EXTERNAL:
-            return edn_external_lookup_hash(value->as.external.type_id) != NULL;
+            return !retained && edn_external_lookup_hash(value->as.external.type_id) != NULL;
         case EDN_TYPE_LIST:
         case EDN_TYPE_VECTOR:
         case EDN_TYPE_SET:
             for (size_t i = 0; i < value->as.list.count; i++) {
-                if (!edn_value_has_consistent_hash(value->as.list.elements[i])) {
+                if (!edn_value_can_index(value->as.list.elements[i], retained)) {
                     return false;
                 }
             }
             return true;
         case EDN_TYPE_MAP:
             for (size_t i = 0; i < value->as.map.count; i++) {
-                if (!edn_value_has_consistent_hash(value->as.map.keys[i]) ||
-                    !edn_value_has_consistent_hash(value->as.map.values[i])) {
+                if (!edn_value_can_index(value->as.map.keys[i], retained) ||
+                    !edn_value_can_index(value->as.map.values[i], retained)) {
                     return false;
                 }
             }
             return true;
         case EDN_TYPE_TAGGED:
-            return edn_value_has_consistent_hash(value->as.tagged.value);
+            return edn_value_can_index(value->as.tagged.value, retained);
         default:
             return true;
     }
@@ -112,7 +112,7 @@ edn_collection_index_t* edn_build_index(edn_arena_t* arena, edn_value_t* const* 
         return &unindexed;
     }
     for (size_t i = 0; i < count; i++) {
-        if (arena ? !edn_value_can_index(keys[i], 0) : !edn_value_has_consistent_hash(keys[i])) {
+        if (!edn_value_can_index(keys[i], arena != NULL)) {
             return &unindexed;
         }
     }

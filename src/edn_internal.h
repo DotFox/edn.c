@@ -758,7 +758,7 @@ size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key
 /* Uniqueness checking (for sets and maps) */
 bool edn_has_duplicates(edn_value_t** elements, size_t count);
 bool edn_collection_has_duplicates(edn_value_t* collection);
-bool edn_value_can_index(const edn_value_t* value, int depth);
+bool edn_value_can_index(const edn_value_t* value, bool retained);
 edn_collection_index_t* edn_build_index(edn_arena_t* arena, edn_value_t* const* keys, size_t count,
                                         bool* duplicate);
 
