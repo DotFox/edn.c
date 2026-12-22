@@ -233,9 +233,13 @@ Use the same machine, compiler and feature flags when comparing builds.
    and reuse one context. Context creation and destruction are excluded.
 
 ``make bench-stream``
-   Feed a vector with two elements in 4096-byte chunks. Compare delivering
-   every event with skipping the first element. Both runs check the final
-   integer and include reader creation and destruction.
+   Compare ``edn_read_document()`` and ``edn_free()`` with full event
+   delivery from one buffer or in 4096-byte chunks. The callback counts
+   events. A fourth run skips the first form in 4096-byte chunks.
+   All runs read the same two-element vector, check its final integer
+   and include creation and cleanup. The tree run includes duplicate
+   checks. The event runs leave those checks to the caller. Input preparation
+   and file I/O are outside the timed interval.
 
 ``make bench``
    Measure parse time and input throughput with and without ``edn_free()``.
