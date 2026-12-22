@@ -230,11 +230,16 @@ Use the same machine, compiler and feature flags when comparing builds.
    Compare repeated reads followed by ``edn_free()`` with reads that reset
    and reuse one context. Context creation and destruction are excluded.
 
+``make bench-stream``
+   Feed a vector with two elements in 4096-byte chunks. Compare delivering
+   every event with skipping the first element. Both runs check the final
+   integer and include reader creation and destruction.
+
 ``make bench``
    Measure parse time and input throughput with and without ``edn_free()``.
 
 With CMake, enable ``EDN_BUILD_BENCHMARKS`` and run ``bench_memory``,
-``bench_lookup``, ``bench_writer``, ``bench_context`` or ``bench_integration``
+``bench_lookup``, ``bench_writer``, ``bench_context``, ``bench_stream`` or ``bench_integration``
 from the repository root so they can find ``bench/data/``. The Make target
 ``bench-all`` also runs WebAssembly benchmarks.
 

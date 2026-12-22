@@ -88,6 +88,7 @@ set(SOURCES
     src/tagged.c
     src/discard.c
     src/reader.c
+    src/stream.c
     src/metadata.c
     src/newline_finder.c
     src/writer.c

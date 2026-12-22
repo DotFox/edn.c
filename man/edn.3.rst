@@ -70,13 +70,17 @@ Description
 ===========
 
 edn.c reads and writes EDN (Extensible Data Notation), the data format used by
-Clojure. It has three parts:
+Clojure.
 
 Reader
    ``edn_read()`` parses a UTF-8 buffer into a tree of ``edn_value_t`` values.
    Use ``edn_read_path()`` for a filename or ``edn_read_file()`` for a stream.
    Accessor functions return the type of a value, its scalar contents and the
    elements of collections. The tree cannot be modified.
+
+Event reader
+   Feed chunks to ``edn_reader_feed()`` and handle values as they arrive.
+   The callback can skip whole forms or the rest of a collection.
 
 Writer
    ``edn_write()`` and related functions serialize a value tree back to EDN
@@ -114,6 +118,9 @@ Manual pages
 
 **edn_read**\ (3)
    Reading a value, formatted diagnostics, parse options, reusable contexts, freeing.
+
+**edn_reader_create**\ (3)
+   Incremental input, events and selective reading.
 
 **edn_type**\ (3)
    Value types, type predicates, booleans.
@@ -340,7 +347,7 @@ This prints:
 See also
 ========
 
-**edn_read**\ (3), **edn_write**\ (3), **edn_emitter_create**\ (3),
+**edn_read**\ (3), **edn_reader_create**\ (3), **edn_write**\ (3), **edn_emitter_create**\ (3),
 **edn**\ (5)
 
 The EDN specification: https://github.com/edn-format/edn

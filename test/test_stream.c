@@ -1,0 +1,224 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "../include/edn.h"
+#include "test_framework.h"
+
+typedef struct {
+    char text[1024];
+    size_t used, events;
+    const char* input;
+    size_t action_at;
+    edn_reader_action_t action;
+} capture_t;
+
+static void check_position(const char* input, edn_error_position_t pos) {
+    size_t line = 1, column = 1;
+    assert(pos.offset <= strlen(input));
+    for (size_t i = 0; i < pos.offset; i++) {
+        if (input[i] == '\n') {
+            line++;
+            column = 1;
+        } else {
+            column++;
+        }
+    }
+    assert_uint_eq(pos.line, line);
+    assert_uint_eq(pos.column, column);
+}
+
+static void record_event(const edn_event_t* e, capture_t* capture) {
+    check_position(capture->input, e->start);
+    check_position(capture->input, e->end);
+    assert(e->end.offset > e->start.offset);
+    const char* token = capture->input + e->start.offset;
+    size_t n = e->end.offset - e->start.offset;
+    if (e->value) {
+        size_t start, end;
+        assert(edn_source_position(e->value, &start, &end));
+        assert_uint_eq(start, e->start.offset + (e->kind != EDN_EVENT_VALUE));
+        assert_uint_eq(end, e->end.offset);
+        assert(e->type == edn_type(e->value));
+        edn_result_t expected = edn_read_document(capture->input + start, end - start);
+        assert(expected.error == EDN_OK);
+        char* want = edn_write(expected.value);
+        char* got = edn_write(e->value);
+        assert_str_eq(got, want);
+        free(got);
+        free(want);
+        edn_free(expected.value);
+    } else if (e->kind == EDN_EVENT_BEGIN || e->kind == EDN_EVENT_END) {
+        bool begin = e->kind == EDN_EVENT_BEGIN;
+        switch (e->type) {
+            case EDN_TYPE_LIST:
+                assert(*token == (begin ? '(' : ')'));
+                break;
+            case EDN_TYPE_VECTOR:
+                assert(*token == (begin ? '[' : ']'));
+                break;
+            case EDN_TYPE_MAP:
+                assert(*token == (begin ? '{' : '}'));
+                break;
+            case EDN_TYPE_SET:
+                assert(begin ? n == 2 && !memcmp(token, "#{", 2) : *token == '}');
+                break;
+            default:
+                assert(false);
+        }
+    }
+    assert(capture->used + n + 4 < sizeof(capture->text));
+    if (capture->used)
+        capture->text[capture->used++] = ' ';
+    capture->text[capture->used++] = (char) ('0' + e->depth);
+    memcpy(capture->text + capture->used, token, n);
+    capture->used += n;
+    if (e->is_map_key)
+        capture->text[capture->used++] = '*';
+    capture->text[capture->used] = 0;
+    capture->events++;
+}
+
+static edn_reader_action_t capture_event(const edn_event_t* e, void* context) {
+    capture_t* capture = context;
+    record_event(e, capture);
+    return capture->events == capture->action_at ? capture->action : EDN_READER_CONTINUE;
+}
+
+static void check_splits(const char* input, size_t at, edn_reader_action_t action,
+                         const char* expected) {
+    size_t length = strlen(input);
+    for (size_t split = 0; split <= length; split++) {
+        capture_t capture = {.input = input, .action_at = at, .action = action};
+        edn_reader_t* reader = edn_reader_create(capture_event, &capture, 0);
+        assert(reader);
+        if (!split) {
+            for (size_t i = 0; i < length; i++) {
+                char byte = input[i];
+                assert(edn_reader_feed(reader, &byte, 1).error == EDN_OK);
+            }
+        } else {
+            assert(edn_reader_feed(reader, input, split).error == EDN_OK);
+            assert(edn_reader_feed(reader, NULL, 0).error == EDN_OK);
+            assert(edn_reader_feed(reader, input + split, length - split).error == EDN_OK);
+        }
+        assert(edn_reader_finish(reader).error == EDN_OK);
+        edn_reader_destroy(reader);
+        assert_str_eq(capture.text, expected);
+    }
+}
+
+TEST(streaming) {
+    const char* input = "[1 23] tail";
+    capture_t capture = {.input = input};
+    edn_reader_t* r = edn_reader_create(capture_event, &capture, 0);
+    assert(r);
+    assert(!edn_reader_feed(r, input, 4).error);
+    assert_str_eq(capture.text, "0[ 11");
+    assert(!edn_reader_feed(r, input + 4, strlen(input) - 4).error);
+    assert_str_eq(capture.text, "0[ 11 123 0]");
+    assert(!edn_reader_finish(r).error);
+    assert_str_eq(capture.text, "0[ 11 123 0] 0tail");
+    assert(edn_reader_finish(r).error == EDN_ERROR_INVALID_STATE);
+    assert(edn_reader_feed(r, input, 1).error == EDN_ERROR_INVALID_STATE);
+    edn_reader_destroy(r);
+}
+
+TEST(boundaries) {
+    check_splits("; x\n #_ #_1 2 ; y", 0, 0, "");
+    check_splits(
+        "{:x #t/a [\\] \\; \\newline \\\xCE\xBB \"ab\\\"\n\xCE\xBB\\\\\"] ; }\n [] #{nil ##Inf}}",
+        0, 0,
+        "0{ 1:x* 1#t/a 1[ 2\\] 2\\; 2\\newline 2\\\xCE\xBB 2\"ab\\\"\n\xCE\xBB\\\\\" 1] 1[ 1]* 1#{ "
+        "2nil "
+        "2##Inf 1} 0}");
+    check_splits("(true,false -2.5e+4 123456789012345678901234567890N) :last", 0, 0,
+                 "0( 1true 1false 1-2.5e+4 1123456789012345678901234567890N 0) 0:last");
+    check_splits("\"\"\"a\"\"\"", 0, 0, "0\"\" 0\"a\" 0\"\"");
+    check_splits("[[[[[[[[[]]]]]]]]]", 0, 0,
+                 "0[ 1[ 2[ 3[ 4[ 5[ 6[ 7[ 8[ 8] 7] 6] 5] 4] 3] 2] 1] 0]");
+}
+
+TEST(skip_form) {
+    check_splits("{:drop #_ [1] #tag #_2 (#{\\} \"\\\"}\"} ; }\n[3]) :keep 9}", 2,
+                 EDN_READER_SKIP_NEXT, "0{ 1:drop* 1:keep* 19 0}");
+    check_splits("[1 #_2 #_ #_3 4 5 6]", 2, EDN_READER_SKIP_NEXT, "0[ 11 16 0]");
+    check_splits("[() #a #b [1] 2]", 3, EDN_READER_SKIP_NEXT, "0[ 1( 1) 12 0]");
+    check_splits("#tag [1] 42", 1, EDN_READER_SKIP_NEXT, "0#tag 042");
+    check_splits("[1] 2", 2, EDN_READER_SKIP_NEXT, "0[ 11 0] 02");
+    check_splits("[12x 1]", 1, EDN_READER_SKIP_NEXT, "0[ 11 0]");
+    check_splits("1 \"\\q\" 3", 1, EDN_READER_SKIP_NEXT, "01 03");
+}
+
+TEST(skip_remainder) {
+    check_splits("[1 (2 3 #{4}) 5]", 4, EDN_READER_SKIP_REST, "0[ 11 1( 22 1) 15 0]");
+    check_splits("{[1 #tag \"x\"] 9}", 2, EDN_READER_SKIP_REST, "0{ 1[ 1]* 19 0}");
+    check_splits("[#tag 1 2] 3", 2, EDN_READER_SKIP_REST, "0[ 1#tag 0] 03");
+    check_splits("1 #tag [2] 3", 1, EDN_READER_SKIP_REST, "01");
+}
+
+static edn_result_t read_bytes(const char* input, edn_reader_action_t action) {
+    capture_t capture = {.input = input, .action_at = 1, .action = action};
+    edn_reader_t* reader = edn_reader_create(capture_event, &capture, 3);
+    edn_result_t result = {0};
+    for (size_t i = 0; input[i] && !result.error; i++)
+        result = edn_reader_feed(reader, input + i, 1);
+    if (!result.error)
+        result = edn_reader_finish(reader);
+    edn_reader_destroy(reader);
+    return result;
+}
+
+TEST(errors) {
+    assert(!edn_reader_create(NULL, NULL, 0));
+    assert(edn_reader_feed(NULL, NULL, 0).error == EDN_ERROR_INVALID_ARGUMENT);
+    assert(edn_reader_finish(NULL).error == EDN_ERROR_INVALID_ARGUMENT);
+    edn_reader_destroy(NULL);
+    assert(read_bytes("[1 2]", EDN_READER_ABORT).error == EDN_ERROR_ABORTED);
+    assert(read_bytes("[{1}]", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_SYNTAX);
+    assert(read_bytes("[[)]", EDN_READER_SKIP_REST).error == EDN_ERROR_UNMATCHED_DELIMITER);
+    assert(read_bytes("[[[[]]]]", EDN_READER_SKIP_REST).error == EDN_ERROR_MAX_DEPTH_EXCEEDED);
+    assert(read_bytes("[#_]", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_DISCARD);
+    assert(read_bytes("1 #x", EDN_READER_SKIP_NEXT).error == EDN_ERROR_UNEXPECTED_EOF);
+    assert(read_bytes("1 \"abc\\", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_STRING);
+    assert(read_bytes("1 (", EDN_READER_SKIP_NEXT).error == EDN_ERROR_UNTERMINATED_COLLECTION);
+    assert(read_bytes("1 \\", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_CHARACTER);
+    const char* input = "[1\n \"x\\q\"]";
+    edn_result_t result = read_bytes(input, EDN_READER_CONTINUE);
+    edn_result_t expected = edn_read_document(input, 0);
+    assert(result.error == EDN_ERROR_INVALID_STRING && result.error_message);
+    assert_uint_eq(result.error_start.offset, expected.error_start.offset);
+    assert_uint_eq(result.error_end.offset, expected.error_end.offset);
+    check_position(input, result.error_start);
+    check_position(input, result.error_end);
+}
+
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+TEST(clojure) {
+    check_splits("#:ns {:x ^:a [1/2]}", 0, 0, "0#:ns 0{ 1:x* 1^ 1:a 1[ 21/2 1] 0}");
+    check_splits("[^:a #:ns {:x 1} 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");
+    check_splits("#:ns {:x 1} 2", 1, EDN_READER_SKIP_NEXT, "0#:ns 02");
+    assert(read_bytes("#:ns []", 0).error == EDN_ERROR_INVALID_SYNTAX);
+}
+#endif
+
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+TEST(text_block) {
+    check_splits("\"\"\"\nx\\\"\"\"y\"\"\" 2", 0, 0, "0\"\"\"\nx\\\"\"\"y\"\"\" 02");
+    check_splits("[\"\"\"\n ] }\"\"\" 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");
+}
+#endif
+
+int main(void) {
+    RUN_TEST(streaming);
+    RUN_TEST(boundaries);
+    RUN_TEST(skip_form);
+    RUN_TEST(skip_remainder);
+    RUN_TEST(errors);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    RUN_TEST(clojure);
+#endif
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    RUN_TEST(text_block);
+#endif
+    TEST_SUMMARY("incremental reader");
+}

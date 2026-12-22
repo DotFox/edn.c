@@ -102,7 +102,7 @@ cc hello.c $(pkg\-config \-\-cflags \-\-libs edn) \-o hello
 .SH Description
 .sp
 edn.c reads and writes EDN (Extensible Data Notation), the data format used by
-Clojure. It has three parts:
+Clojure.
 .INDENT 0.0
 .TP
 .B Reader
@@ -110,6 +110,10 @@ Clojure. It has three parts:
 Use \fBedn_read_path()\fP for a filename or \fBedn_read_file()\fP for a stream.
 Accessor functions return the type of a value, its scalar contents and the
 elements of collections. The tree cannot be modified.
+.TP
+.B Event reader
+Feed chunks to \fBedn_reader_feed()\fP and handle values as they arrive.
+The callback can skip whole forms or the rest of a collection.
 .TP
 .B Writer
 \fBedn_write()\fP and related functions serialize a value tree back to EDN
@@ -145,6 +149,9 @@ after the tree expires.
 .TP
 .B \fBedn_read\fP(3)
 Reading a value, formatted diagnostics, parse options, reusable contexts, freeing.
+.TP
+.B \fBedn_reader_create\fP(3)
+Incremental input, events and selective reading.
 .TP
 .B \fBedn_type\fP(3)
 Value types, type predicates, booleans.
@@ -370,7 +377,7 @@ Alice is 30 and knows 2 languages
 .UNINDENT
 .SH See also
 .sp
-\fBedn_read\fP(3), \fBedn_write\fP(3), \fBedn_emitter_create\fP(3),
+\fBedn_read\fP(3), \fBedn_reader_create\fP(3), \fBedn_write\fP(3), \fBedn_emitter_create\fP(3),
 \fBedn\fP(5)
 .sp
 The EDN specification: \%<https://\:github\:.com/\:edn-format/\:edn>

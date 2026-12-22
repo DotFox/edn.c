@@ -1,0 +1,210 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_reader_create" "3" "2026-12-22" "edn.c 1.12.0" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_reader_create \- read EDN incrementally and skip unwanted forms
+.SH Synopsis
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+
+typedef edn_reader_action_t (*edn_event_fn)(const edn_event_t *event,
+                                            void *context);
+
+edn_reader_t *edn_reader_create(edn_event_fn callback, void *context,
+                                size_t max_depth);
+edn_result_t edn_reader_feed(edn_reader_t *reader, const char *input,
+                             size_t length);
+edn_result_t edn_reader_finish(edn_reader_t *reader);
+void edn_reader_destroy(edn_reader_t *reader);
+.EE
+.UNINDENT
+.UNINDENT
+.SH Description
+.sp
+Use this reader to process zero or more EDN forms as bytes arrive.
+The reader calls \fBcallback(event, context)\fP synchronously, including
+inside collections that are still open. It builds no collection tree.
+.sp
+Pass each chunk once to \fBedn_reader_feed()\fP\&. The length is an exact byte
+count. A zero\-length feed does nothing. Chunks can end anywhere, even
+inside a UTF\-8 character or an escape. The caller can reuse the chunk
+as soon as the call returns.
+.sp
+Call \fBedn_reader_finish()\fP at end of input. It delivers a pending token
+such as an integer without a trailing delimiter and reports incomplete
+forms. Call \fBedn_reader_destroy()\fP after success, failure or early exit.
+Do not feed, finish or destroy the same reader from its callback.
+.SH Events
+.sp
+The \fBkind\fP field of \fBedn_event_t\fP identifies the event.
+.INDENT 0.0
+.TP
+.B \fBEDN_EVENT_VALUE\fP
+A scalar. Inspect \fBtype\fP and use the usual accessors on \fBvalue\fP\&.
+.TP
+.B \fBEDN_EVENT_BEGIN\fP, \fBEDN_EVENT_END\fP
+A collection opens or closes. The \fBtype\fP field identifies a list,
+vector, map or set. The \fBvalue\fP field is NULL.
+.TP
+.B \fBEDN_EVENT_TAG\fP
+A tag followed by one form. The value is the tag symbol without
+the leading hash. Registered tag readers are never invoked.
+.TP
+.B \fBEDN_EVENT_META\fP, \fBEDN_EVENT_NAMESPACE\fP
+With the Clojure extension, a caret introduces two forms, the metadata
+and its target. The caret event has type \fBEDN_TYPE_NIL\fP and a NULL
+value. A map namespace event carries the namespace keyword. Its map
+follows with keys as written. The reader leaves metadata attachment
+and namespace expansion to the caller.
+.UNINDENT
+.sp
+The event, its value and all views into that value are borrowed for
+the callback only. Copy any data you want to keep. Never free the value.
+.sp
+\fBdepth\fP counts enclosing collections. A matching pair of begin and end
+events has the same depth. Top\-level events have depth zero.
+\fBis_map_key\fP is true on the event that completes a map key, including
+the end event for a collection key.
+.sp
+\fBstart\fP and \fBend\fP delimit the event\(aqs token in the stream. The end
+position is exclusive. Offsets count bytes from zero. Lines and byte
+columns start at one. Only LF advances the line number.
+.SH Callback actions
+.INDENT 0.0
+.TP
+.B \fBEDN_READER_CONTINUE\fP
+Deliver the next event.
+.TP
+.B \fBEDN_READER_SKIP_NEXT\fP
+Skip one complete form, including its prefixes and nested contents.
+Return this from a begin event to skip the first element, from a tag
+to skip its payload, or from a map key to skip its value. Comments
+and discarded forms (\fB#_\fP) do not consume the skip. A pending skip
+expires at the end of the current collection or stream.
+.TP
+.B \fBEDN_READER_SKIP_REST\fP
+Skip to the end of the innermost open collection. The callback still
+receives its end event. Returning this from an end event skips the
+rest of the parent collection. Outside a collection it skips the
+remaining input.
+.TP
+.B \fBEDN_READER_ABORT\fP
+Stop immediately and return \fBEDN_ERROR_ABORTED\fP\&.
+.UNINDENT
+.SH Memory and validation
+.sp
+The reader retains space for nesting and for the largest visible token
+split across chunks. Skipping and \fB#_\fP scan for form boundaries without
+buffering scalar contents, converting numbers or checking escape syntax.
+The reader still checks balanced delimiters, complete strings, map parity,
+prefix operands and the depth limit. The limit includes collections, tags,
+metadata and discards. A zero limit selects 1024.
+.sp
+Visible scalars use the tree reader\(aqs syntax checks. The event reader
+reports repeated map keys and set elements in order and leaves metadata
+type checks to the caller. For full document validation, use
+\fBedn_read_document()\fP from \fBedn_read\fP(3). A later error cannot undo
+callbacks already delivered.
+.SH Return values
+.sp
+Creation returns NULL for a NULL callback or allocation failure.
+Feed and finish return an \fBedn_result_t\fP with a NULL value. Check
+\fBerror\fP for \fBEDN_OK\fP\&. On failure the message and positions can be
+passed to \fBedn_print_error()\fP with a NULL input buffer. After a parse
+error, callback abort or finish, further calls return
+\fBEDN_ERROR_INVALID_STATE\fP\&.
+.SH Examples
+.sp
+Read a map from standard input and print only the integer values of
+\fB:id\fP and \fB:age\fP\&. The callback chooses which values to skip before
+their first byte is processed.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <string.h>
+
+static edn_reader_action_t visit(const edn_event_t *e, void *ctx)
+{
+    static const char *keys[] = {\(dqid\(dq, \(dqage\(dq};
+    (void)ctx;
+    if (e\->depth != 1)
+        return EDN_READER_CONTINUE;
+
+    if (e\->is_map_key) {
+        const char *ns, *name;
+        size_t len;
+        if (edn_keyword_get(e\->value, &ns, NULL, &name, &len) && !ns) {
+            for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+                if (strlen(keys[i]) == len && !memcmp(name, keys[i], len))
+                    return EDN_READER_CONTINUE;
+        }
+        return EDN_READER_SKIP_NEXT;
+    }
+
+    int64_t n;
+    if (edn_int64_get(e\->value, &n))
+        printf(\(dq%lld\en\(dq, (long long)n);
+    return EDN_READER_CONTINUE;
+}
+
+int main(void)
+{
+    edn_reader_t *reader = edn_reader_create(visit, NULL, 0);
+    if (!reader)
+        return 1;
+    char buf[4096];
+    size_t n;
+    edn_result_t r = {0};
+    while ((n = fread(buf, 1, sizeof(buf), stdin)) != 0) {
+        r = edn_reader_feed(reader, buf, n);
+        if (r.error)
+            break;
+    }
+    if (!r.error && !ferror(stdin))
+        r = edn_reader_finish(reader);
+    if (r.error)
+        edn_print_error(stderr, \(dqstdin\(dq, NULL, 0, &r);
+    edn_reader_destroy(reader);
+    return r.error != EDN_OK || ferror(stdin);
+}
+.EE
+.UNINDENT
+.UNINDENT
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_read\fP(3), \fBedn_type\fP(3), \fBedn_emitter_create\fP(3)
+.\" End of generated man page.

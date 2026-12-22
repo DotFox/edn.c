@@ -99,7 +99,8 @@ typedef enum {
     EDN_ERROR_UNSUPPORTED_TYPE,
     EDN_ERROR_INVALID_ARGUMENT,
     EDN_ERROR_IO_FAILURE,
-    EDN_ERROR_INVALID_STATE
+    EDN_ERROR_INVALID_STATE,
+    EDN_ERROR_ABORTED
 } edn_error_t;
 
 typedef struct {
@@ -928,6 +929,45 @@ EDN_API edn_result_t edn_context_read(edn_context_t* context, const char* input,
  */
 EDN_API edn_result_t edn_context_read_document(edn_context_t* context, const char* input,
                                                size_t length, const edn_parse_options_t* options);
+
+/* Incremental event reader. See edn_reader_create(3) for validation and skip semantics. */
+typedef struct edn_reader edn_reader_t;
+
+typedef enum {
+    EDN_EVENT_VALUE,
+    EDN_EVENT_BEGIN,
+    EDN_EVENT_END,
+    EDN_EVENT_TAG,
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    EDN_EVENT_META,
+    EDN_EVENT_NAMESPACE,
+#endif
+} edn_event_kind_t;
+
+typedef struct {
+    edn_event_kind_t kind;
+    edn_type_t type;          /* Collection or scalar type, EDN_TYPE_NIL for '^'. */
+    const edn_value_t* value; /* Borrowed only for the callback. */
+    size_t depth;             /* Number of enclosing collections. */
+    bool is_map_key;          /* This event completes a map key. */
+    edn_error_position_t start;
+    edn_error_position_t end;
+} edn_event_t;
+
+typedef enum {
+    EDN_READER_CONTINUE,
+    EDN_READER_SKIP_NEXT, /* One complete form, including any prefixes. */
+    EDN_READER_SKIP_REST, /* Resume at the enclosing collection's end event. */
+    EDN_READER_ABORT
+} edn_reader_action_t;
+
+typedef edn_reader_action_t (*edn_event_fn)(const edn_event_t* event, void* context);
+
+/* A zero max_depth selects the default. Zero-length feeds are no-ops. */
+EDN_API edn_reader_t* edn_reader_create(edn_event_fn callback, void* context, size_t max_depth);
+EDN_API edn_result_t edn_reader_feed(edn_reader_t* reader, const char* input, size_t length);
+EDN_API edn_result_t edn_reader_finish(edn_reader_t* reader);
+EDN_API void edn_reader_destroy(edn_reader_t* reader);
 
 /**
  * Metadata API (optional, requires EDN_ENABLE_CLOJURE_EXTENSION)

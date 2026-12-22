@@ -83,7 +83,7 @@ else
 endif
 
 # Source files
-SRCS = src/edn.c src/diagnostics.c src/arena.c src/simd.c src/string.c src/number.c src/character.c src/identifier.c src/symbolic.c src/equality.c src/uniqueness.c src/collection.c src/tagged.c src/discard.c src/reader.c src/metadata.c src/newline_finder.c src/writer.c src/ryu/d2s.c
+SRCS = src/edn.c src/diagnostics.c src/arena.c src/simd.c src/string.c src/number.c src/character.c src/identifier.c src/symbolic.c src/equality.c src/uniqueness.c src/collection.c src/tagged.c src/discard.c src/reader.c src/stream.c src/metadata.c src/newline_finder.c src/writer.c src/ryu/d2s.c
 
 # Native build objects and library
 OBJS = $(SRCS:.c=.o)
@@ -220,10 +220,13 @@ bench: bench/bench_integration
 
 # Run serially even when the binaries are built with -j.
 .PHONY: bench-baseline
-bench-baseline: bench/bench_memory bench/bench_lookup bench/bench_writer bench/bench_context bench/bench_integration
+bench-baseline: bench/bench_memory bench/bench_lookup bench/bench_writer bench/bench_context bench/bench_stream bench/bench_integration
 	$(Q)for benchmark in $^; do ./$$benchmark || exit 1; done
 
-.PHONY: bench-memory bench-lookup bench-writer bench-context
+.PHONY: bench-memory bench-lookup bench-writer bench-context bench-stream
+bench-stream: bench/bench_stream
+	@./$<
+
 bench-context: bench/bench_context
 	@./$<
 

@@ -1,0 +1,584 @@
+#include <string.h>
+
+#include "edn_internal.h"
+
+typedef enum {
+    STREAM_IDLE,
+    STREAM_COMMENT,
+    STREAM_HASH,
+    STREAM_CHARACTER,
+    STREAM_ATOM,
+    STREAM_TAG,
+    STREAM_STRING,
+    STREAM_ESCAPE,
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    STREAM_NAMESPACE,
+#endif
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    STREAM_TWO_QUOTES,
+    STREAM_THREE_QUOTES,
+    STREAM_BLOCK,
+#endif
+} stream_state_t;
+
+typedef enum {
+    FRAME_ROOT,
+    FRAME_COLLECTION,
+    FRAME_PREFIX,
+    FRAME_DISCARD,
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    FRAME_META,
+#endif
+} stream_kind_t;
+
+typedef struct {
+    stream_kind_t kind;
+    edn_type_t type;
+    edn_reader_action_t skip;
+    bool needs_value;
+    edn_error_position_t start;
+} stream_frame_t;
+
+struct edn_reader {
+    edn_event_fn callback;
+    void* context;
+    edn_context_t* scalars;
+    stream_frame_t* frames;
+    size_t top, capacity, max_depth, collections;
+    stream_state_t state;
+    edn_error_position_t pos, start;
+    char* token;
+    size_t length, allocated;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    bool needs_map;
+#endif
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    unsigned quotes;
+    bool escaped;
+#endif
+    bool busy, done;
+    edn_result_t result;
+};
+
+static void stream_error(edn_reader_t* r, edn_error_t code, const char* message) {
+    r->result.error = code;
+    r->result.error_message = message;
+    r->result.error_start = r->start;
+    r->result.error_end = r->pos;
+}
+
+static bool stream_hidden(const edn_reader_t* r) {
+    return r->frames[r->top].skip != EDN_READER_CONTINUE;
+}
+
+static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
+    if (r->top == r->max_depth) {
+        stream_error(r, EDN_ERROR_MAX_DEPTH_EXCEEDED, "Maximum nesting depth exceeded");
+        return false;
+    }
+    if (r->top + 1 == r->capacity) {
+        size_t n = r->capacity * 2;
+        stream_frame_t* frames =
+            n <= SIZE_MAX / sizeof(*frames) ? realloc(r->frames, n * sizeof(*frames)) : NULL;
+        if (!frames) {
+            stream_error(r, EDN_ERROR_OUT_OF_MEMORY, "Out of memory growing reader stack");
+            return false;
+        }
+        r->frames = frames;
+        r->capacity = n;
+    }
+    bool hidden = stream_hidden(r) || kind == FRAME_DISCARD;
+    r->frames[++r->top] =
+        (stream_frame_t) {.kind = kind,
+                          .type = type,
+                          .start = r->start,
+                          .skip = hidden ? EDN_READER_SKIP_REST : EDN_READER_CONTINUE};
+    return true;
+}
+
+static void stream_event(edn_reader_t* r, edn_event_kind_t kind, edn_type_t type,
+                         const edn_value_t* value, bool key) {
+    edn_event_t event = {kind, type, value, r->collections, key, r->start, r->pos};
+    edn_reader_action_t action = r->callback(&event, r->context);
+    switch (action) {
+        case EDN_READER_CONTINUE:
+            break;
+        case EDN_READER_SKIP_NEXT:
+            r->frames[r->top].skip = action;
+            break;
+        case EDN_READER_SKIP_REST:
+            for (size_t i = r->top;; i--) {
+                r->frames[i].skip = action;
+                if (!i || r->frames[i].kind == FRAME_COLLECTION)
+                    break;
+            }
+            break;
+        case EDN_READER_ABORT:
+            stream_error(r, EDN_ERROR_ABORTED, "Reader callback aborted");
+            break;
+        default:
+            stream_error(r, EDN_ERROR_INVALID_ARGUMENT, "Invalid reader callback action");
+    }
+}
+
+/* A prefixed form occupies one slot in its parent. A discard occupies none,
+ * so a pending skip must survive any number of intervening discards. */
+static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t type,
+                            const edn_value_t* value) {
+    bool hidden = stream_hidden(r);
+    for (;;) {
+        stream_frame_t* frame = &r->frames[r->top];
+        if (frame->kind == FRAME_DISCARD) {
+            r->top--;
+            return;
+        }
+        if (frame->skip == EDN_READER_SKIP_NEXT)
+            frame->skip = EDN_READER_CONTINUE;
+        if (frame->kind == FRAME_PREFIX) {
+            r->top--;
+            continue;
+        }
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        if (frame->kind == FRAME_META)
+            frame->kind = FRAME_PREFIX;
+#endif
+        bool key = false;
+        if (frame->type == EDN_TYPE_MAP) {
+            key = !frame->needs_value;
+            frame->needs_value = key;
+        }
+        if (!hidden)
+            stream_event(r, event, type, value, key);
+        return;
+    }
+}
+
+static void stream_open(edn_reader_t* r, edn_type_t type) {
+    if (!stream_push(r, FRAME_COLLECTION, type))
+        return;
+    if (!stream_hidden(r))
+        stream_event(r, EDN_EVENT_BEGIN, type, NULL, false);
+    r->collections++;
+}
+
+static void stream_close(edn_reader_t* r, char c) {
+    stream_frame_t* frame = &r->frames[r->top];
+    if (frame->kind == FRAME_DISCARD) {
+        stream_error(r, EDN_ERROR_INVALID_DISCARD, "Discard macro missing value");
+        return;
+    }
+    edn_type_t type = frame->type;
+    char expected = type == EDN_TYPE_LIST ? ')' : type == EDN_TYPE_VECTOR ? ']' : '}';
+    if (frame->kind != FRAME_COLLECTION || c != expected) {
+        stream_error(r, EDN_ERROR_UNMATCHED_DELIMITER, "Unmatched closing delimiter");
+        return;
+    }
+    if (frame->needs_value) {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Map key missing value");
+        return;
+    }
+    r->collections--;
+    r->top--;
+    stream_complete(r, EDN_EVENT_END, type, NULL);
+}
+
+static bool stream_save(edn_reader_t* r, const char* data, size_t n) {
+    if (!n || stream_hidden(r))
+        return true;
+    size_t needed = r->length + n;
+    if (needed > r->allocated) {
+        size_t capacity = r->allocated ? r->allocated : 64;
+        while (capacity < needed) {
+            capacity = capacity > SIZE_MAX / 2 ? needed : capacity * 2;
+        }
+        char* token = realloc(r->token, capacity);
+        if (!token) {
+            stream_error(r, EDN_ERROR_OUT_OF_MEMORY, "Out of memory buffering token");
+            return false;
+        }
+        r->token = token;
+        r->allocated = capacity;
+    }
+    memcpy(r->token + r->length, data, n);
+    r->length = needed;
+    return true;
+}
+
+static edn_error_position_t stream_position(edn_error_position_t start,
+                                            edn_error_position_t local) {
+    local.offset += start.offset;
+    if (local.line == 1)
+        local.column += start.column - 1;
+    local.line += start.line - 1;
+    return local;
+}
+
+static void stream_token(edn_reader_t* r, const char* data, size_t n) {
+    stream_state_t state = r->state;
+    r->state = STREAM_IDLE;
+    edn_value_t* value = NULL;
+    if (!stream_hidden(r)) {
+        if (r->length) {
+            if (!stream_save(r, data, n))
+                return;
+            data = r->token;
+            n = r->length;
+            r->length = 0;
+        }
+        edn_error_position_t start = r->start;
+        if (n >= 2 && data[0] == '#' && data[1] != '#') {
+            data++;
+            n--;
+            start.offset++;
+            start.column++;
+        }
+        edn_result_t result = edn_context_read_document(r->scalars, data, n, NULL);
+        if (result.error) {
+            r->result = result;
+            r->result.error_start = stream_position(start, result.error_start);
+            r->result.error_end = stream_position(start, result.error_end);
+            return;
+        }
+        value = result.value;
+        value->source_start = start.offset;
+        value->source_end = r->pos.offset;
+    }
+    if (state == STREAM_TAG) {
+        if (value && value->type != EDN_TYPE_SYMBOL) {
+            stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Tagged literal must be a symbol");
+        } else if (stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL) && value) {
+            stream_event(r, EDN_EVENT_TAG, value->type, value, false);
+        }
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    } else if (state == STREAM_NAMESPACE) {
+        if (value && (value->type != EDN_TYPE_KEYWORD || value->as.keyword.namespace)) {
+            stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Invalid map namespace");
+        } else {
+            r->needs_map = true;
+            if (value)
+                stream_event(r, EDN_EVENT_NAMESPACE, value->type, value, false);
+        }
+#endif
+    } else {
+        stream_complete(r, EDN_EVENT_VALUE, edn_type(value), value);
+    }
+}
+
+static void stream_advance(edn_reader_t* r, char c) {
+    r->pos.offset++;
+    if (c == '\n') {
+        r->pos.line++;
+        r->pos.column = 1;
+    } else {
+        r->pos.column++;
+    }
+}
+
+static void stream_dispatch(edn_reader_t* r, unsigned char c) {
+    if (c == '_' || c == '{') {
+        r->state = STREAM_IDLE;
+        r->length = 0;
+        if (c == '_')
+            stream_push(r, FRAME_DISCARD, EDN_TYPE_NIL);
+        else
+            stream_open(r, EDN_TYPE_SET);
+    } else if (c == '#') {
+        r->state = STREAM_ATOM;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    } else if (c == ':') {
+        r->state = STREAM_NAMESPACE;
+#endif
+    } else if (is_tag_start(c)) {
+        r->state = STREAM_TAG;
+    } else {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Invalid dispatch after '#'");
+    }
+}
+
+static void stream_start(edn_reader_t* r, unsigned char c) {
+    if (c == ',' || (c >= 9 && c <= 13) || (c >= 28 && c <= 32))
+        return;
+    if (c == ';') {
+        r->state = STREAM_COMMENT;
+        return;
+    }
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    if (r->needs_map && c != '{') {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Namespaced map must be followed by '{'");
+        return;
+    }
+    r->needs_map = false;
+#endif
+    switch (c) {
+        case '(':
+            stream_open(r, EDN_TYPE_LIST);
+            break;
+        case '[':
+            stream_open(r, EDN_TYPE_VECTOR);
+            break;
+        case '{':
+            stream_open(r, EDN_TYPE_MAP);
+            break;
+        case ')':
+        case ']':
+        case '}':
+            stream_close(r, c);
+            break;
+        case '#':
+            r->state = STREAM_HASH;
+            break;
+        case '\\':
+            r->state = STREAM_CHARACTER;
+            break;
+        case '"':
+            r->state = STREAM_STRING;
+            break;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        case '^':
+            if (stream_push(r, FRAME_META, EDN_TYPE_NIL) && !stream_hidden(r))
+                stream_event(r, EDN_EVENT_META, EDN_TYPE_NIL, NULL, false);
+            break;
+#endif
+        default:
+            r->state = STREAM_ATOM;
+    }
+}
+
+static const char* stream_string(edn_reader_t* r, const char* p, const char* end,
+                                 const char* segment) {
+    const char* quote = edn_simd_find_quote(p, end, NULL);
+    const char* limit = quote ? quote + 1 : end;
+    const char* line = p;
+    const char* lf;
+    while ((lf = memchr(line, '\n', (size_t) (limit - line)))) {
+        r->pos.line++;
+        r->pos.column = 1;
+        line = lf + 1;
+    }
+    r->pos.offset += (size_t) (limit - p);
+    r->pos.column += (size_t) (limit - line);
+    if (quote) {
+        stream_token(r, segment, (size_t) (limit - segment));
+    } else {
+        /* The next chunk starts with an escaped byte after an odd run of backslashes. */
+        const char* tail = end;
+        while (tail > p && tail[-1] == '\\')
+            tail--;
+        if ((end - tail) % 2)
+            r->state = STREAM_ESCAPE;
+    }
+    return limit;
+}
+
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+/* A third quote starts a new string unless a newline confirms a text block. */
+static void stream_empty_string(edn_reader_t* r) {
+    bool third = r->state == STREAM_THREE_QUOTES;
+    if (third) {
+        r->pos.offset--;
+        r->pos.column--;
+    }
+    r->length = 0;
+    stream_token(r, "\"\"", 2);
+    if (third && !r->result.error) {
+        r->start = r->pos;
+        stream_advance(r, '"');
+        r->state = STREAM_STRING;
+        stream_save(r, "\"", 1);
+    }
+}
+#endif
+
+static void stream_scan(edn_reader_t* r, const char* p, const char* end) {
+    const char* segment = p;
+    while (p < end && !r->result.error) {
+        unsigned char c = (unsigned char) *p;
+        switch (r->state) {
+            case STREAM_IDLE:
+                segment = p;
+                r->start = r->pos;
+                stream_advance(r, *p++);
+                stream_start(r, c);
+                break;
+            case STREAM_COMMENT: {
+                const char* lf = memchr(p, '\n', (size_t) (end - p));
+                size_t n = (size_t) ((lf ? lf : end) - p);
+                r->pos.offset += n;
+                r->pos.column += n;
+                p += n;
+                if (lf)
+                    r->state = STREAM_IDLE;
+                break;
+            }
+            case STREAM_HASH:
+                stream_advance(r, *p++);
+                stream_dispatch(r, c);
+                break;
+            case STREAM_CHARACTER:
+                stream_advance(r, *p++);
+                r->state = STREAM_ATOM;
+                break;
+            case STREAM_TAG:
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+            case STREAM_NAMESPACE:
+#endif
+            case STREAM_ATOM: {
+                const char* first = p;
+                while (p < end && !is_delimiter((unsigned char) *p))
+                    p++;
+                r->pos.offset += (size_t) (p - first);
+                r->pos.column += (size_t) (p - first);
+                if (p < end)
+                    stream_token(r, segment, (size_t) (p - segment));
+                break;
+            }
+            case STREAM_ESCAPE:
+                stream_advance(r, *p++);
+                r->state = STREAM_STRING;
+                break;
+            case STREAM_STRING:
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+                if (c == '"' && r->pos.offset == r->start.offset + 1) {
+                    stream_advance(r, *p++);
+                    r->state = STREAM_TWO_QUOTES;
+                    break;
+                }
+#endif
+                p = stream_string(r, p, end, segment);
+                break;
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+            case STREAM_TWO_QUOTES:
+                if (c == '"') {
+                    stream_advance(r, *p++);
+                    r->state = STREAM_THREE_QUOTES;
+                } else {
+                    stream_empty_string(r);
+                }
+                break;
+            case STREAM_THREE_QUOTES:
+                if (c == '\n') {
+                    r->quotes = 0;
+                    r->escaped = false;
+                    r->state = STREAM_BLOCK;
+                    stream_advance(r, *p++);
+                } else {
+                    stream_empty_string(r);
+                    segment = p;
+                }
+                break;
+            case STREAM_BLOCK:
+                stream_advance(r, *p++);
+                if (c != '"') {
+                    r->quotes = 0;
+                    r->escaped = c == '\\';
+                } else if (++r->quotes == 3) {
+                    if (!r->escaped)
+                        stream_token(r, segment, (size_t) (p - segment));
+                    r->quotes = 0;
+                    r->escaped = false;
+                }
+                break;
+#endif
+        }
+    }
+    if (!r->result.error && r->state != STREAM_IDLE && r->state != STREAM_COMMENT)
+        stream_save(r, segment, (size_t) (p - segment));
+}
+
+static void stream_eof(edn_reader_t* r) {
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    if (r->state == STREAM_TWO_QUOTES || r->state == STREAM_THREE_QUOTES)
+        stream_empty_string(r);
+    if (r->result.error)
+        return;
+#endif
+    switch (r->state) {
+        case STREAM_IDLE:
+        case STREAM_COMMENT:
+            break;
+        case STREAM_ATOM:
+        case STREAM_TAG:
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        case STREAM_NAMESPACE:
+#endif
+            stream_token(r, NULL, 0);
+            break;
+        case STREAM_CHARACTER:
+            stream_error(r, EDN_ERROR_INVALID_CHARACTER, "Incomplete character literal");
+            return;
+        case STREAM_HASH:
+            stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Unexpected end of input after '#'");
+            return;
+        default:
+            stream_error(r, EDN_ERROR_INVALID_STRING, "Unterminated string");
+            return;
+    }
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    if (!r->result.error && r->needs_map)
+        stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Missing map after namespace");
+#endif
+    if (!r->result.error && r->top) {
+        stream_frame_t* frame = &r->frames[r->top];
+        r->start = frame->start;
+        if (frame->kind == FRAME_COLLECTION)
+            stream_error(r, EDN_ERROR_UNTERMINATED_COLLECTION, "Unterminated collection");
+        else if (frame->kind == FRAME_DISCARD)
+            stream_error(r, EDN_ERROR_INVALID_DISCARD, "Discard macro missing value");
+        else
+            stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Missing value after prefix");
+    }
+}
+
+edn_reader_t* edn_reader_create(edn_event_fn callback, void* context, size_t max_depth) {
+    if (!callback)
+        return NULL;
+    edn_reader_t* r = calloc(1, sizeof(*r));
+    if (!r)
+        return NULL;
+    r->capacity = 8;
+    r->frames = calloc(r->capacity, sizeof(*r->frames));
+    r->scalars = edn_context_create();
+    if (!r->frames || !r->scalars) {
+        edn_reader_destroy(r);
+        return NULL;
+    }
+    r->callback = callback;
+    r->context = context;
+    r->max_depth = max_depth ? max_depth : EDN_DEFAULT_MAX_DEPTH;
+    r->pos = (edn_error_position_t) {0, 1, 1};
+    return r;
+}
+
+void edn_reader_destroy(edn_reader_t* r) {
+    if (!r || r->busy)
+        return;
+    free(r->token);
+    free(r->frames);
+    edn_context_destroy(r->scalars);
+    free(r);
+}
+
+static edn_result_t stream_read(edn_reader_t* r, const char* input, size_t length, bool finish) {
+    if (!r || (!input && length) || length > PTRDIFF_MAX || length >= SIZE_MAX - r->pos.offset)
+        return (edn_result_t) {.error = EDN_ERROR_INVALID_ARGUMENT,
+                               .error_message = "Invalid reader or input"};
+    if (r->busy || r->done)
+        return (edn_result_t) {.error = EDN_ERROR_INVALID_STATE,
+                               .error_message = "Reader is busy or finished"};
+    r->busy = true;
+    if (finish)
+        stream_eof(r);
+    else if (length)
+        stream_scan(r, input, input + length);
+    r->busy = false;
+    r->done = finish || r->result.error;
+    return r->result;
+}
+
+edn_result_t edn_reader_feed(edn_reader_t* reader, const char* input, size_t length) {
+    return stream_read(reader, input, length, false);
+}
+
+edn_result_t edn_reader_finish(edn_reader_t* reader) {
+    return stream_read(reader, NULL, 0, true);
+}

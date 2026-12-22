@@ -277,12 +277,17 @@ before timing. Throughput uses the output length excluding the final NUL.
 Compare repeated reads followed by \fBedn_free()\fP with reads that reset
 and reuse one context. Context creation and destruction are excluded.
 .TP
+.B \fBmake bench\-stream\fP
+Feed a vector with two elements in 4096\-byte chunks. Compare delivering
+every event with skipping the first element. Both runs check the final
+integer and include reader creation and destruction.
+.TP
 .B \fBmake bench\fP
 Measure parse time and input throughput with and without \fBedn_free()\fP\&.
 .UNINDENT
 .sp
 With CMake, enable \fBEDN_BUILD_BENCHMARKS\fP and run \fBbench_memory\fP,
-\fBbench_lookup\fP, \fBbench_writer\fP, \fBbench_context\fP or \fBbench_integration\fP
+\fBbench_lookup\fP, \fBbench_writer\fP, \fBbench_context\fP, \fBbench_stream\fP or \fBbench_integration\fP
 from the repository root so they can find \fBbench/data/\fP\&. The Make target
 \fBbench\-all\fP also runs WebAssembly benchmarks.
 .SH Development
