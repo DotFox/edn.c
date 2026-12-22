@@ -253,6 +253,7 @@ static void compare_vector(const char* input) {
 }
 
 TEST(scalar_parity) {
+    compare_vector("[. .foo ..5 x.5 :.5 :.5/key ns/.5]");
     compare_vector("[ns/1 ns/#x ns/// :1/:x :#ns/a/b :^ns/^x]");
     check_splits("#ns/+1 #ns/a/b 1", 0, 0, "0#ns/+1 0#ns/a/b 01");
     compare_vector("[nil true false :x y/z #_#tag [1] 0 -12 +4.5e-2 12N 3M ##Inf ##-Inf ##NaN]");
@@ -260,6 +261,7 @@ TEST(scalar_parity) {
     compare_vector("[\"123456789012345\\nabcdefghijklmnopqrstuvwxyz\" \"plain\"]");
     compare_vector("[+, - \\x :ns/keyword \"x\\\\\" 1234]");
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_vector("[.5 .123 .5foo .0/ns]");
     compare_vector("[2/3 16rff 0x11 \\o123 \"\\u03bb\"]");
 #endif
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
@@ -282,6 +284,11 @@ TEST(number_boundaries) {
 }
 
 TEST(scalar_error_ranges) {
+#ifndef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_error(".5");
+    compare_error("[0\n .5foo]");
+    compare_error("[#_.0/ns 1]");
+#endif
     compare_error("[:/name]");
     compare_error("[ns/a/b::c]");
     compare_error("#ns/a/b@ 1");

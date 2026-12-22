@@ -87,8 +87,8 @@ Letters stand for the digits from 10 and may be in either case.
 .sp
 A number with a fraction, an exponent or both is an \fBEDN_TYPE_FLOAT\fP:
 \fB1.5\fP, \fB1e10\fP, \fB2.5E\-3\fP\&. A decimal point in a number requires at least
-one digit on each side. The token \fB\&.5\fP is a symbol. A number too large
-for a \fBdouble\fP reads as infinity.
+one digit on each side. A number too large for a \fBdouble\fP reads as
+infinity.
 .sp
 \fIClojure extension:\fP digits after the decimal point may be omitted, as in
 \fB1.\fP, \fB1.e3\fP and \fB1.M\fP\&.
@@ -199,6 +199,11 @@ for code points up to U+10FFFF.
 .sp
 A symbol is a sequence of characters that is not a number, \fBnil\fP,
 \fBtrue\fP or \fBfalse\fP, such as \fBfoo\fP, \fBmy\-var\fP, \fB+\fP or \fB<=\fP\&.
+.sp
+A symbol may start with a dot unless a digit immediately follows it.
+For example, \fB\&.\fP and \fB\&.foo\fP are valid. The \fIClojure extension\fP also
+accepts \fB\&.5\fP and \fB\&.5foo\fP as symbols. This restriction applies only at
+the start of the token, so \fB:.5\fP and \fBns/.5\fP are valid in both builds.
 .sp
 A symbol may contain any character except whitespace and commas, the
 delimiters \fB\(dq ( ) [ ] { } ; \e\fP and the characters \fB@ \(ga ~\fP\&. It may not

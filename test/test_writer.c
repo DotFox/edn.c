@@ -1819,6 +1819,23 @@ TEST(emit_symbol_ns) {
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns", "foo"), 0); }, "ns/foo");
 }
 
+TEST(emit_dot_followed_by_digit) {
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_keyword(em, ".5"), 0); }, ":.5");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns", ".5"), 0); }, "ns/.5");
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol(em, ".5foo"), 0); }, ".5foo");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, ".0", "ns"), 0); }, ".0/ns");
+#else
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_symbol(em, ".5foo"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_symbol_ns(em, ".0", "ns"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_symbol(em, "."), 0);
+        },
+        ".");
+#endif
+}
+
 /* "/" is a legal name on its own, as in the reader: /, ns//, :ns//, #ns// */
 
 TEST(emit_symbol_lone_slash) {
@@ -2974,6 +2991,7 @@ int main(void) {
     RUN_TEST(emit_keyword_ns);
     RUN_TEST(emit_symbol_simple);
     RUN_TEST(emit_symbol_ns);
+    RUN_TEST(emit_dot_followed_by_digit);
     RUN_TEST(emit_symbol_lone_slash);
     RUN_TEST(emit_symbol_ns_slash_name);
     RUN_TEST(emit_keyword_ns_slash_name);

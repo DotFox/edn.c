@@ -75,8 +75,8 @@ Floats
 
 A number with a fraction, an exponent or both is an ``EDN_TYPE_FLOAT``:
 ``1.5``, ``1e10``, ``2.5E-3``. A decimal point in a number requires at least
-one digit on each side. The token ``.5`` is a symbol. A number too large
-for a ``double`` reads as infinity.
+one digit on each side. A number too large for a ``double`` reads as
+infinity.
 
 *Clojure extension:* digits after the decimal point may be omitted, as in
 ``1.``, ``1.e3`` and ``1.M``.
@@ -193,6 +193,11 @@ Symbols
 
 A symbol is a sequence of characters that is not a number, ``nil``,
 ``true`` or ``false``, such as ``foo``, ``my-var``, ``+`` or ``<=``.
+
+A symbol may start with a dot unless a digit immediately follows it.
+For example, ``.`` and ``.foo`` are valid. The *Clojure extension* also
+accepts ``.5`` and ``.5foo`` as symbols. This restriction applies only at
+the start of the token, so ``:.5`` and ``ns/.5`` are valid in both builds.
 
 A symbol may contain any character except whitespace and commas, the
 delimiters ``" ( ) [ ] { } ; \`` and the characters ``@ ` ~``. It may not

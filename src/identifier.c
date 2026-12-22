@@ -29,6 +29,23 @@ static bool scan_identifier(const char* start, const char* end, edn_name_t* id) 
     return true;
 }
 
+static const char* identifier_start_error(const edn_name_t* id, bool keyword) {
+    const char* first = id->namespace ? id->namespace : id->name;
+    size_t length = id->namespace ? id->ns_length : id->name_length;
+    if (!length) {
+        if (!keyword)
+            return "Empty symbol";
+        return id->namespace ? "Empty namespace in keyword" : "Empty keyword name";
+    }
+    if (*first == ':')
+        return "Invalid identifier";
+#ifndef EDN_ENABLE_CLOJURE_EXTENSION
+    if (!keyword && *first == '.' && length > 1 && first[1] >= '0' && first[1] <= '9')
+        return "A symbol cannot start with a dot followed by a digit";
+#endif
+    return NULL;
+}
+
 static edn_type_t symbol_type(const edn_name_t* id) {
     if (!id->namespace) {
         if (id->name_length == 3 && memcmp(id->name, "nil", 3) == 0)
@@ -52,7 +69,7 @@ bool edn_valid_tag(const char* tag, size_t length) {
 bool edn_valid_identifier(const edn_name_t* id, bool keyword) {
     const char* first = id->namespace ? id->namespace : id->name;
     size_t length = id->namespace ? id->ns_length : id->name_length;
-    if (!length || *first == ':')
+    if (identifier_start_error(id, keyword))
         return false;
     if (!keyword &&
         edn_atom_type(edn_char_type((unsigned char) *first), first, length) != CHAR_TYPE_IDENTIFIER)
@@ -81,8 +98,8 @@ edn_value_t* edn_read_identifier(edn_parser_t* parser) {
     }
     parser->current = id.name + id.name_length;
     bool keyword = *start == ':';
-    if (keyword && (!id.name_length || (id.namespace && !id.ns_length))) {
-        const char* error = id.namespace ? "Empty namespace in keyword" : "Empty keyword name";
+    const char* error = identifier_start_error(&id, keyword);
+    if (error) {
         edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX, error, start, parser->current);
         return NULL;
     }
