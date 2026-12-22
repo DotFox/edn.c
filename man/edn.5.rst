@@ -197,6 +197,28 @@ contain ``::``. Bytes outside ASCII are accepted, so symbols may
 use any Unicode letters. Without the Clojure extension ``^`` is an ordinary
 symbol character.
 
+A leading ``#`` starts a dispatch form, but ``#`` within a name is ordinary
+text. For example, ``a#`` and ``:kw#kw`` each form a single token.
+An invalid character within a token causes an error. For example,
+``1#foo``, ``\a#`` and ``##NaN123`` are invalid.
+
+Control bytes U+0000 through U+0008, U+000E through U+001B and U+007F are
+valid within symbols and keywords. The C string ``"[foo\bbar]"`` contains a
+single symbol with a backspace in its name. In ``"[foo\tbar]"`` the tab
+separates two symbols.
+
+Pass the input length explicitly for embedded NUL bytes. The following
+vector contains one symbol with a three-byte name.
+
+.. code-block:: c
+
+   const char input[] = {'[', 'a', 0, 'b', ']'};
+   edn_result_t r = edn_read_document(input, sizeof(input));
+   if (r.error == EDN_OK) {
+       printf("%zu symbol\n", edn_vector_count(r.value));
+       edn_free(r.value);
+   }
+
 A ``/`` separates a namespace from a name, as in ``clojure.core/map``. Only
 the first ``/`` separates, neither part may be empty, and ``/`` on its own
 is a symbol. ``ns//`` is the symbol ``/`` in the namespace ``ns``.

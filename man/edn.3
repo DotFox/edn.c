@@ -51,6 +51,55 @@ cc prog.c $(pkg\-config \-\-cflags \-\-libs edn)
 .EE
 .UNINDENT
 .UNINDENT
+.SH Quick start
+.sp
+Save this program as \fBhello.c\fP\&. It reads a single document and looks up
+the keyword \fB:name\fP\&. The input buffer must stay valid and unchanged while
+the tree is in use. Only the root needs to be freed.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+int main(void)
+{
+    const char *input = \(dq{:name \e\(dqAlice\e\(dq :age 30}\(dq;
+    edn_result_t r = edn_read_document(input, 0);
+    if (r.error != EDN_OK) {
+        fprintf(stderr, \(dq%zu:%zu: %s\en\(dq, r.error_start.line,
+                r.error_start.column, r.error_message);
+        return 1;
+    }
+
+    const edn_value_t *name = edn_map_get_keyword(r.value, \(dqname\(dq);
+    size_t len;
+    const char *text = edn_string_get(name, &len);
+    if (text != NULL) {
+        fputs(\(dqHello, \(dq, stdout);
+        fwrite(text, 1, len, stdout);
+        puts(\(dq!\(dq);
+    }
+
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+With the library installed, compile and run the program to print
+\fBHello, Alice!\fP\&. For a build from a checkout, see \fBedn_build\fP(7).
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+cc hello.c $(pkg\-config \-\-cflags \-\-libs edn) \-o hello
+\&./hello
+.EE
+.UNINDENT
+.UNINDENT
 .SH Description
 .sp
 edn.c reads and writes EDN (Extensible Data Notation), the data format used by
@@ -85,7 +134,10 @@ invalidates the entire tree. See \fBedn_read\fP(3).
 The reader does not copy its input. Strings are decoded from it on first
 access, and the names of symbols, keywords and tags as well as the digits of
 big numbers are returned as pointers into it. Keep the input buffer alive and
-unmodified for the lifetime of the tree.
+unmodified for the lifetime of the tree. Use the lengths returned by
+accessors. Views into the input can lack a final NUL byte, and a decoded
+string can contain embedded NUL bytes. Copy any data you need to keep
+after the tree expires.
 .SH Manual pages
 .INDENT 0.0
 .TP
@@ -121,6 +173,9 @@ Streaming emitter.
 .TP
 .B \fBedn\fP(5)
 Syntax accepted by the reader.
+.TP
+.B \fBedn_build\fP(7)
+Building, installing, linking and benchmarking the library.
 .UNINDENT
 .SH Optional features
 .sp
@@ -243,10 +298,16 @@ A reader registry has no locking. It may be shared by threads that only parse
 with it, but must not be modified while another thread uses it.
 .sp
 The registry of external types, see \fBedn_external_create\fP(3), is global
-to the process and protected by a lock.
+to the process and protected by a lock. Register external types before
+starting reads that depend on them.
 .sp
 An emitter must be used by one thread at a time.
-.SH Shared library on Windows
+.SH Shared libraries
+.sp
+Public functions use \fBEDN_API\fP\&. For a static library it expands to an
+ordinary declaration. Define \fBEDN_BUILDING_SHARED\fP when compiling a shared
+library to export the public API. The supplied build files set this flag
+automatically.
 .sp
 When linking against the library built as a DLL, define \fBEDN_USING_SHARED\fP
 before including \fBedn.h\fP, so that the functions are declared as imported.

@@ -24,6 +24,49 @@ Compile and link with the flags reported by ``pkg-config``:
 
    cc prog.c $(pkg-config --cflags --libs edn)
 
+Quick start
+===========
+
+Save this program as ``hello.c``. It reads a single document and looks up
+the keyword ``:name``. The input buffer must stay valid and unchanged while
+the tree is in use. Only the root needs to be freed.
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+
+   int main(void)
+   {
+       const char *input = "{:name \"Alice\" :age 30}";
+       edn_result_t r = edn_read_document(input, 0);
+       if (r.error != EDN_OK) {
+           fprintf(stderr, "%zu:%zu: %s\n", r.error_start.line,
+                   r.error_start.column, r.error_message);
+           return 1;
+       }
+
+       const edn_value_t *name = edn_map_get_keyword(r.value, "name");
+       size_t len;
+       const char *text = edn_string_get(name, &len);
+       if (text != NULL) {
+           fputs("Hello, ", stdout);
+           fwrite(text, 1, len, stdout);
+           puts("!");
+       }
+
+       edn_free(r.value);
+       return 0;
+   }
+
+With the library installed, compile and run the program to print
+``Hello, Alice!``. For a build from a checkout, see **edn_build**\ (7).
+
+.. code-block:: sh
+
+   cc hello.c $(pkg-config --cflags --libs edn) -o hello
+   ./hello
+
 Description
 ===========
 
@@ -59,7 +102,10 @@ invalidates the entire tree. See **edn_read**\ (3).
 The reader does not copy its input. Strings are decoded from it on first
 access, and the names of symbols, keywords and tags as well as the digits of
 big numbers are returned as pointers into it. Keep the input buffer alive and
-unmodified for the lifetime of the tree.
+unmodified for the lifetime of the tree. Use the lengths returned by
+accessors. Views into the input can lack a final NUL byte, and a decoded
+string can contain embedded NUL bytes. Copy any data you need to keep
+after the tree expires.
 
 Manual pages
 ============
@@ -96,6 +142,9 @@ Manual pages
 
 **edn**\ (5)
    Syntax accepted by the reader.
+
+**edn_build**\ (7)
+   Building, installing, linking and benchmarking the library.
 
 Optional features
 =================
@@ -221,12 +270,18 @@ A reader registry has no locking. It may be shared by threads that only parse
 with it, but must not be modified while another thread uses it.
 
 The registry of external types, see **edn_external_create**\ (3), is global
-to the process and protected by a lock.
+to the process and protected by a lock. Register external types before
+starting reads that depend on them.
 
 An emitter must be used by one thread at a time.
 
-Shared library on Windows
-=========================
+Shared libraries
+================
+
+Public functions use ``EDN_API``. For a static library it expands to an
+ordinary declaration. Define ``EDN_BUILDING_SHARED`` when compiling a shared
+library to export the public API. The supplied build files set this flag
+automatically.
 
 When linking against the library built as a DLL, define ``EDN_USING_SHARED``
 before including ``edn.h``, so that the functions are declared as imported.

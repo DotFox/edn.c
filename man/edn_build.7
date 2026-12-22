@@ -1,0 +1,286 @@
+.\" Man page generated from reStructuredText
+.
+.
+.nr rst2man-indent-level 0
+.
+.de1 rstReportMargin
+\\$1 \\n[an-margin]
+level \\n[rst2man-indent-level]
+level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
+-
+\\n[rst2man-indent0]
+\\n[rst2man-indent1]
+\\n[rst2man-indent2]
+..
+.de1 INDENT
+.\" .rstReportMargin pre:
+. RS \\$1
+. nr rst2man-indent\\n[rst2man-indent-level] \\n[an-margin]
+. nr rst2man-indent-level +1
+.\" .rstReportMargin post:
+..
+.de UNINDENT
+. RE
+.\" indent \\n[an-margin]
+.\" old: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.nr rst2man-indent-level -1
+.\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
+.in \\n[rst2man-indent\\n[rst2man-indent-level]]u
+..
+.TH "edn_build" "7" "2026-12-22" "edn.c 1.12.0" "EDN.C Manual"
+.nr HY 0
+.nh
+.SH Name
+edn_build \- build, install and benchmark edn.c
+.SH Description
+.sp
+Use a C11 compiler and either GNU Make or CMake. The library has no
+third\-party runtime dependencies. Run the commands below from the root of
+a source checkout. See \fBedn\fP(3) for a first program and \fBedn\fP(5)
+for the syntax the reader accepts.
+.SH GNU Make
+.sp
+On Linux and macOS, build the static library and run the test suite with
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+make
+make test
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+On FreeBSD and OpenBSD use \fBgmake\fP\&. To compile the quick start from
+\fBedn\fP(3) against the default build, save it as \fBhello.c\fP and run
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+cc \-std=c11 \-Iinclude hello.c libedn.a \-lm \-pthread \-o hello
+\&./hello
+.EE
+.UNINDENT
+.UNINDENT
+.SS Installation
+.sp
+The default prefix is \fB/usr/local\fP\&. To install under your home directory
+and compile the same program using the installed package, run
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+make PREFIX=\(dq$HOME/.local\(dq install
+export PKG_CONFIG_PATH=\(dq$HOME/.local/lib/pkgconfig:$PKG_CONFIG_PATH\(dq
+cc hello.c $(pkg\-config \-\-cflags \-\-libs edn) \-o hello
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+The installation includes the static and shared libraries, \fBedn.h\fP,
+\fBedn.pc\fP and the manual pages. On Linux, if the loader cannot find the
+shared library, run \fBLD_LIBRARY_PATH=\(dq$HOME/.local/lib\(dq ./hello\fP\&. On
+macOS the installed library records its absolute install name.
+.sp
+Open the installed API overview with \fBman 3 edn\fP\&. From a checkout, use
+\fBman ./man/edn.3\fP\&.
+.sp
+Use \fBPREFIX\fP to select the final location and \fBDESTDIR\fP to stage a package.
+These commands install into a staging directory and then remove those files.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+make PREFIX=/usr DESTDIR=/tmp/stage install
+make PREFIX=/usr DESTDIR=/tmp/stage uninstall
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Use the same directory settings for installation and removal. Individual
+paths can be overridden with \fBLIBDIR\fP (default \fB$(PREFIX)/lib\fP),
+\fBINCLUDEDIR\fP (\fB$(PREFIX)/include\fP), \fBPKGCONFIGDIR\fP (\fB$(LIBDIR)/pkgconfig\fP)
+and \fBMANDIR\fP (\fB$(PREFIX)/share/man\fP). \fBVERSION\fP sets the version in
+\fBedn.pc\fP\&.
+.SS Feature flags
+.sp
+Use \fBmake CLOJURE_EXTENSION=1\fP, \fBmake EXPERIMENTAL_EXTENSION=1\fP or
+\fBmake ALL=1\fP for both. Pass the same options to \fBmake test\fP and
+\fBmake install\fP\&. The installed header records these settings. When
+compiling against the source tree, match the library\(aqs feature macros
+as described in \fBedn\fP(3).
+.SH CMake
+.sp
+For a standalone static build, CMake includes tests, benchmarks and
+examples by default. To install just the library, header and CMake
+package, run
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+cmake \-S . \-B build \-DCMAKE_BUILD_TYPE=Release \e
+    \-DEDN_BUILD_TESTS=OFF \e
+    \-DEDN_BUILD_BENCHMARKS=OFF \-DEDN_BUILD_EXAMPLES=OFF
+cmake \-\-build build \-\-config Release
+cmake \-\-install build \-\-config Release \-\-prefix \(dq$HOME/.local\(dq
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Keep the configuration consistent across all three commands. Single\-config
+generators use \fBCMAKE_BUILD_TYPE\fP, while multi\-config generators select
+the configuration at build and install time.
+.sp
+In a consuming project\(aqs \fBCMakeLists.txt\fP, link the installed target.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+find_package(edn CONFIG REQUIRED)
+target_link_libraries(myapp PRIVATE edn::edn)
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+If CMake cannot locate the package, set \fBCMAKE_PREFIX_PATH\fP to the install
+prefix. To build from a checkout inside the application instead, use
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+add_subdirectory(external/edn.c)
+target_link_libraries(myapp PRIVATE edn::edn)
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Both forms propagate the include path and the enabled feature definitions.
+Use \fBEDN_ENABLE_CLOJURE_EXTENSION\fP and \fBEDN_ENABLE_EXPERIMENTAL_EXTENSION\fP
+to select features. Set \fBEDN_BUILD_SHARED=ON\fP for a shared library.
+Embedded and shared builds default to the library alone. Some tests and
+benchmarks use private symbols and require a static build.
+.sp
+To vendor the source without a build system, compile the C sources under
+\fBsrc/\fP, including \fBsrc/ryu/d2s.c\fP, with \fBinclude/\fP and \fBsrc/\fP on the
+include path. Keep the same feature definitions for all translation units.
+.SS Windows
+.sp
+Use CMake with MSVC, MinGW or Clang. Visual Studio can open
+\fBCMakeLists.txt\fP directly. From a developer shell, run \fB\&.\ebuild.bat\fP
+or \fB\&.\ebuild.ps1 \-Test\fP\&. The checkout also contains \fBdocs/WINDOWS.md\fP
+with toolchain\-specific instructions.
+.SH WebAssembly
+.sp
+With Emscripten\(aqs \fBemcc\fP on the search path, \fBmake wasm\fP produces
+\fBedn.wasm\fP and \fBedn.js\fP with SIMD128 enabled. The JavaScript bridge for
+tagged literals lives in \fBbindings/wasm/wasm_edn.c\fP\&. Use a browser or
+Node.js with WebAssembly SIMD support.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+make wasm
+node examples/wasm_example.js
+make bench\-wasm
+make info\-wasm
+.EE
+.UNINDENT
+.UNINDENT
+.SH Example programs
+.sp
+Use the command\-line formatter with a file or standard input.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+make cli
+\&./examples/edn_cli docs/showcase_simple.edn
+echo \(aq{:name \(dqAlice\(dq :age 30}\(aq | ./examples/edn_cli
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+To explore the same file interactively, run
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+make tui
+\&./examples/edn_tui docs/showcase_simple.edn
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Use the arrow keys to navigate, Enter or Space to expand or collapse a
+value, and \fBq\fP to quit.
+.SH Benchmarks
+.sp
+Run \fBmake bench\-baseline\fP to measure the following workloads in sequence.
+Use the same machine, compiler and feature flags when comparing builds.
+.INDENT 0.0
+.TP
+.B \fBmake bench\-memory\fP
+Count successful library calls to \fBmalloc\fP, \fBcalloc\fP and \fBrealloc\fP\&.
+Requested bytes include each new allocation size in full. \fBReq/B\fP
+divides that total by input bytes. Peak is the maximum sum of live
+requests. Retained is the sum just before \fBedn_free()\fP\&. Arena used
+includes alignment padding and extra pages used to build collections.
+These figures exclude the stack, input buffer, allocator overhead and
+OS memory use. The first 256 temporary pointers live on the parser\(aqs
+stack.
+.sp
+\fBWarm calls\fP counts heap requests on the second read of the same
+document with a reusable context. The other columns describe a fresh
+read. Map cases include measurements before and after the first lookup.
+The benchmark fails if tracked bytes remain after cleanup.
+.TP
+.B \fBmake bench\-lookup\fP
+Measure \fBedn_map_get_keyword()\fP in nanoseconds for maps with 4, 16, 17,
+256 and 4096 entries. Each first lookup uses a fresh map. Parsing,
+including index construction, is outside the timed interval. Warm runs
+reuse one map for repeated last\-key hits, a deterministic mix of hits
+or missing keys. Each batch contains 16 first lookups or 256 warm
+lookups. Timing excludes key generation, result checks and cleanup.
+.TP
+.B \fBmake bench\-writer\fP
+Serialize a tree as compact, pretty or sorted EDN. Buffer cases reuse
+a preallocated destination. The compact string case includes allocation
+and \fBfree()\fP\&. The benchmark compares the string and buffer outputs
+before timing. Throughput uses the output length excluding the final NUL.
+.TP
+.B \fBmake bench\-context\fP
+Compare repeated reads followed by \fBedn_free()\fP with reads that reset
+and reuse one context. Context creation and destruction are excluded.
+.TP
+.B \fBmake bench\fP
+Measure parse time and input throughput with and without \fBedn_free()\fP\&.
+.UNINDENT
+.sp
+With CMake, enable \fBEDN_BUILD_BENCHMARKS\fP and run \fBbench_memory\fP,
+\fBbench_lookup\fP, \fBbench_writer\fP, \fBbench_context\fP or \fBbench_integration\fP
+from the repository root so they can find \fBbench/data/\fP\&. The Make target
+\fBbench\-all\fP also runs WebAssembly benchmarks.
+.SH Development
+.sp
+Follow the existing C11 style and add tests for new behavior.
+\fBmake check\fP runs the full suite. For a single suite, build and run
+the corresponding executable, for example \fBmake test/test_basic\fP and
+\fB\&./test/test_basic\fP\&. Run \fBsh test/install_check.sh\fP to check a staged
+install, compilation with pkg\-config and removal.
+.sp
+\fBmake DEBUG=1 test\fP enables debug symbols and sanitizers. Use
+\fBVERBOSE=1\fP to see compiler commands, \fBmake info\fP to inspect build
+settings and \fBmake clean\fP to remove build products. \fBmake compile\-commands\fP
+uses Bear or compiledb to generate \fBcompile_commands.json\fP and \fB\&.clangd\fP\&.
+.sp
+Run \fBmake format\fP to apply the project\(aqs clang\-format style or
+\fBmake format\-check\fP to check it without editing files.
+.sp
+Edit manual pages in \fBman/*.rst\fP\&. Run \fBmake man\fP with Docutils\(aq
+\fBrst2man\fP installed, and commit the generated pages with their sources.
+Preview a page with \fBman ./man/edn.3\fP\&. Building and installing the
+library use the committed pages and do not require Docutils.
+.SH See also
+.sp
+\fBedn\fP(3), \fBedn_read\fP(3), \fBedn\fP(5)
+.\" End of generated man page.

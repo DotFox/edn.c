@@ -209,6 +209,50 @@ This prints:
    pos has 2 elements
    note: nil, none: absent
 
+To visit a nested tree, walk the keys and values of each map in pairs
+and the elements of each vector by position. This example writes one
+leaf per line and delegates formatting of other types to **edn_write**\ (3).
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+
+   static void visit(const edn_value_t *value, int depth)
+   {
+       switch (edn_type(value)) {
+       case EDN_TYPE_MAP:
+           for (size_t i = 0; i < edn_map_count(value); i++) {
+               visit(edn_map_get_key(value, i), depth);
+               visit(edn_map_get_value(value, i), depth + 1);
+           }
+           break;
+       case EDN_TYPE_VECTOR:
+           for (size_t i = 0; i < edn_vector_count(value); i++)
+               visit(edn_vector_get(value, i), depth + 1);
+           break;
+       default:
+           printf("%*s", depth * 2, "");
+           edn_write_file(value, stdout, NULL);
+           putchar('\n');
+       }
+   }
+
+   int main(void)
+   {
+       const char *input =
+           "{:users [{:name \"Alice\" :age 30} {:name \"Bob\" :age 25}]"
+           " :status :active}";
+       edn_result_t r = edn_read_document(input, 0);
+       if (r.error != EDN_OK) {
+           fprintf(stderr, "%s\n", r.error_message);
+           return 1;
+       }
+       visit(r.value, 0);
+       edn_free(r.value);
+       return 0;
+   }
+
 See also
 ========
 

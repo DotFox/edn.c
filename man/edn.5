@@ -203,6 +203,32 @@ contain \fB::\fP\&. Bytes outside ASCII are accepted, so symbols may
 use any Unicode letters. Without the Clojure extension \fB^\fP is an ordinary
 symbol character.
 .sp
+A leading \fB#\fP starts a dispatch form, but \fB#\fP within a name is ordinary
+text. For example, \fBa#\fP and \fB:kw#kw\fP each form a single token.
+An invalid character within a token causes an error. For example,
+\fB1#foo\fP, \fB\ea#\fP and \fB##NaN123\fP are invalid.
+.sp
+Control bytes U+0000 through U+0008, U+000E through U+001B and U+007F are
+valid within symbols and keywords. The C string \fB\(dq[foo\ebbar]\(dq\fP contains a
+single symbol with a backspace in its name. In \fB\(dq[foo\etbar]\(dq\fP the tab
+separates two symbols.
+.sp
+Pass the input length explicitly for embedded NUL bytes. The following
+vector contains one symbol with a three\-byte name.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+const char input[] = {\(aq[\(aq, \(aqa\(aq, 0, \(aqb\(aq, \(aq]\(aq};
+edn_result_t r = edn_read_document(input, sizeof(input));
+if (r.error == EDN_OK) {
+    printf(\(dq%zu symbol\en\(dq, edn_vector_count(r.value));
+    edn_free(r.value);
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
 A \fB/\fP separates a namespace from a name, as in \fBclojure.core/map\fP\&. Only
 the first \fB/\fP separates, neither part may be empty, and \fB/\fP on its own
 is a symbol. \fBns//\fP is the symbol \fB/\fP in the namespace \fBns\fP\&.

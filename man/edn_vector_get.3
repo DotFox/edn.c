@@ -239,6 +239,54 @@ note: nil, none: absent
 .EE
 .UNINDENT
 .UNINDENT
+.sp
+To visit a nested tree, walk the keys and values of each map in pairs
+and the elements of each vector by position. This example writes one
+leaf per line and delegates formatting of other types to \fBedn_write\fP(3).
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+static void visit(const edn_value_t *value, int depth)
+{
+    switch (edn_type(value)) {
+    case EDN_TYPE_MAP:
+        for (size_t i = 0; i < edn_map_count(value); i++) {
+            visit(edn_map_get_key(value, i), depth);
+            visit(edn_map_get_value(value, i), depth + 1);
+        }
+        break;
+    case EDN_TYPE_VECTOR:
+        for (size_t i = 0; i < edn_vector_count(value); i++)
+            visit(edn_vector_get(value, i), depth + 1);
+        break;
+    default:
+        printf(\(dq%*s\(dq, depth * 2, \(dq\(dq);
+        edn_write_file(value, stdout, NULL);
+        putchar(\(aq\en\(aq);
+    }
+}
+
+int main(void)
+{
+    const char *input =
+        \(dq{:users [{:name \e\(dqAlice\e\(dq :age 30} {:name \e\(dqBob\e\(dq :age 25}]\(dq
+        \(dq :status :active}\(dq;
+    edn_result_t r = edn_read_document(input, 0);
+    if (r.error != EDN_OK) {
+        fprintf(stderr, \(dq%s\en\(dq, r.error_message);
+        return 1;
+    }
+    visit(r.value, 0);
+    edn_free(r.value);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
 .SH See also
 .sp
 \fBedn\fP(3), \fBedn_type\fP(3), \fBedn_string_get\fP(3),
