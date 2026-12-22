@@ -40,8 +40,6 @@ static const char* identifier_start_error(const edn_name_t* id, bool keyword) {
     if (*first == ':')
         return "Invalid identifier";
 #ifndef EDN_ENABLE_CLOJURE_EXTENSION
-    if (!keyword && *first == '^')
-        return "A symbol cannot start with '^'";
     if (!keyword && *first == '.' && length > 1 && first[1] >= '0' && first[1] <= '9')
         return "A symbol cannot start with a dot followed by a digit";
 #endif
@@ -95,7 +93,10 @@ edn_value_t* edn_read_identifier(edn_parser_t* parser) {
     const char* start = parser->current;
     edn_name_t id;
     if (!scan_identifier(start, parser->end, &id)) {
-        edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX, "Invalid identifier", start, start);
+        const char* end = start;
+        while (end < parser->end && !is_delimiter((unsigned char) *end))
+            end++;
+        edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX, "Invalid identifier", start, end);
         return NULL;
     }
     parser->current = id.name + id.name_length;

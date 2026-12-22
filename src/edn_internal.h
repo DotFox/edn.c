@@ -519,8 +519,12 @@ static const uint8_t DELIMITER_TABLE[256] = {
     1,                                              /* 0x5B: [ - delimiter (vector) */
     1,                                              /* 0x5C: \ - delimiter (character) */
     1,                                              /* 0x5D: ] - delimiter (vector) */
-    0,                                              /* 0x5E: ^ - valid */
-    0,                                              /* 0x5F: _ - valid */
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    1, /* 0x5E: ^ - metadata prefix */
+#else
+    2, /* 0x5E: ^ - invalid in identifiers */
+#endif
+    0, /* 0x5F: _ - valid */
 
     /* 0x60-0x7F: Lowercase letters and symbols */
     2,                                              /* 0x60: ` - invalid in identifiers */
@@ -552,8 +556,7 @@ static inline bool is_delimiter(unsigned char c) {
 
 /**
  * True where identifier scanning stops: at a delimiter, or at a character
- * that is invalid in identifiers ('@', '`', '~'). The latter makes the
- * identifier invalid; see is_invalid_constituent().
+ * that makes the identifier invalid. See is_invalid_constituent().
  */
 static inline bool is_identifier_end(unsigned char c) {
     return DELIMITER_TABLE[c] != 0;

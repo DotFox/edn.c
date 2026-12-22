@@ -12,6 +12,21 @@
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
 
+TEST(metadata_without_whitespace) {
+    edn_result_t result = edn_read_document("[a^b x]", 0);
+    assert(result.error == EDN_OK);
+    assert_uint_eq(edn_vector_count(result.value), 2);
+    edn_value_t* first = edn_vector_get(result.value, 0);
+    edn_value_t* second = edn_vector_get(result.value, 1);
+    assert(!edn_value_has_meta(first));
+    edn_value_t* tag = edn_map_get_keyword(edn_value_meta(second), "tag");
+    const char* name;
+    size_t length;
+    assert(edn_symbol_get(tag, NULL, NULL, &name, &length));
+    assert(length == 1 && *name == 'b');
+    edn_free(result.value);
+}
+
 TEST(basic_metadata_map) {
     /* ^{:test true} [1 2 3] */
     edn_result_t result = edn_read("^{:test true} [1 2 3]", 0);
@@ -483,7 +498,7 @@ TEST(metadata_vector_chained) {
 #else
 
 TEST(metadata_disabled) {
-    const char* inputs[] = {"^", "^test", "^ns/name", "^:private"};
+    const char* inputs[] = {"^", "^test", "^ns/name", "^:private", "a^b", ":a^b", "ns/^x"};
     for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
         edn_result_t result = edn_read(inputs[i], 0);
         assert(result.error == EDN_ERROR_INVALID_SYNTAX);
@@ -497,6 +512,7 @@ TEST(metadata_disabled) {
 
 int main(void) {
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    RUN_TEST(metadata_without_whitespace);
     RUN_TEST(basic_metadata_map);
     RUN_TEST(keyword_metadata_shorthand);
     RUN_TEST(string_metadata_tag);

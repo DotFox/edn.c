@@ -206,13 +206,15 @@ accepts \fB\&.5\fP and \fB\&.5foo\fP as symbols. This restriction applies only a
 the start of the token, so \fB:.5\fP and \fBns/.5\fP are valid in both builds.
 .sp
 A symbol may contain any character except whitespace and commas, the
-delimiters \fB\(dq ( ) [ ] { } ; \e\fP and the characters \fB@ \(ga ~\fP\&. It may not
+delimiters \fB\(dq ( ) [ ] { } ; \e\fP and the characters \fB@ ^ \(ga ~\fP\&. It may not
 contain \fB::\fP\&. Bytes outside ASCII are accepted, so symbols may
 use any Unicode letters.
 .sp
-A leading \fB^\fP is an error by default. With the \fIClojure extension\fP it
-introduces metadata. Elsewhere in a token, \fB^\fP is an ordinary character
-in both builds, as in \fBa^b\fP, \fB:^foo\fP and \fBns/^foo\fP\&.
+By default, \fBa^b\fP is an invalid identifier. With the \fIClojure extension\fP,
+\fB^\fP ends the preceding token and introduces metadata even without
+whitespace. For example, \fB[a^b x]\fP reads as two symbols, \fBa\fP and \fBx\fP,
+with metadata \fB{:tag b}\fP on \fBx\fP\&. The forms \fB:^foo\fP and \fBns/^foo\fP
+are invalid in both builds.
 .sp
 A leading \fB#\fP starts a dispatch form, but \fB#\fP within a name is ordinary
 text. For example, \fBa#\fP and \fB:kw#kw\fP each form a single token.

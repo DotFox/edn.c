@@ -253,9 +253,9 @@ static void compare_vector(const char* input) {
 }
 
 TEST(scalar_parity) {
-    compare_vector("[a^b :^foo ns/^foo]");
+    compare_vector("[\\^ \"a^b\"]");
     compare_vector("[. .foo ..5 x.5 :.5 :.5/key ns/.5]");
-    compare_vector("[ns/1 ns/#x ns/// :1/:x :#ns/a/b :^ns/^x]");
+    compare_vector("[ns/1 ns/#x ns/// :1/:x :#ns/a/b]");
     check_splits("#ns/+1 #ns/a/b 1", 0, 0, "0#ns/+1 0#ns/a/b 01");
     compare_vector("[nil true false :x y/z #_#tag [1] 0 -12 +4.5e-2 12N 3M ##Inf ##-Inf ##NaN]");
     compare_vector("[\\] \\; \\newline \\u03bb \"a\\\"b\" \"\" \"abc\nxyz\" ; tail\n]");
@@ -285,7 +285,12 @@ TEST(number_boundaries) {
 }
 
 TEST(scalar_error_ranges) {
+    compare_error("[:^foo x]");
+    compare_error("[ns/^foo x]");
+    compare_error("[a^b]");
 #ifndef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_error("[a^b x]");
+    compare_error("[#tag^:m x]");
     compare_error("^foo x");
     compare_error("^{:a 1} x");
     compare_error("[#_ ^:private x]");
@@ -446,6 +451,10 @@ TEST(skip_metadata) {
 }
 
 TEST(clojure) {
+    check_splits("[a^b x :k^:m y]", 0, 0, "0[ 1a 1^ 1b 1x 1:k 1^ 1:m 1y 0]");
+    check_splits("[#tag^:m x]", 0, 0, "0[ 1#tag 1^ 1:m 1x 0]");
+    check_splits("[1^:m x \\a^:m y]", 0, 0, "0[ 11 1^ 1:m 1x 1\\a 1^ 1:m 1y 0]");
+    check_splits("[#_a^:m x]", 0, 0, "0[ 1^ 1:m 1x 0]");
     check_splits("^foo x", 0, 0, "0^ 0foo 0x");
     check_splits("#:ns {:x ^:a [1/2]}", 0, 0, "0#:ns 0{ 1:x* 1^ 1:a 1[ 21/2 1] 0}");
     check_splits("[^:a #:ns {:x 1} 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");

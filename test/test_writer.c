@@ -1923,10 +1923,15 @@ TEST(emit_invalid_identifier_parts) {
     assert_int_eq(edn_emit_tag(em, "ns/a/b@"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_symbol(em, "^x"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_symbol_ns(em, "^ns", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol(em, "a^b"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "ns", "a^b"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_keyword(em, "a^b"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_keyword_ns(em, "^ns", "^x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_tag(em, "ns/a^b"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_uint_eq(c.len, 0);
-    assert_int_eq(edn_emit_keyword_ns(em, "^ns", "^x"), 0);
+    assert_int_eq(edn_emit_keyword_ns(em, "ns", "x"), 0);
     assert_int_eq(edn_emitter_finish(em), 0);
-    assert_str_eq(c.buf, ":^ns/^x");
+    assert_str_eq(c.buf, ":ns/x");
     edn_emitter_destroy(em);
 }
 

@@ -200,13 +200,15 @@ accepts ``.5`` and ``.5foo`` as symbols. This restriction applies only at
 the start of the token, so ``:.5`` and ``ns/.5`` are valid in both builds.
 
 A symbol may contain any character except whitespace and commas, the
-delimiters ``" ( ) [ ] { } ; \`` and the characters ``@ ` ~``. It may not
+delimiters ``" ( ) [ ] { } ; \`` and the characters ``@ ^ ` ~``. It may not
 contain ``::``. Bytes outside ASCII are accepted, so symbols may
 use any Unicode letters.
 
-A leading ``^`` is an error by default. With the *Clojure extension* it
-introduces metadata. Elsewhere in a token, ``^`` is an ordinary character
-in both builds, as in ``a^b``, ``:^foo`` and ``ns/^foo``.
+By default, ``a^b`` is an invalid identifier. With the *Clojure extension*,
+``^`` ends the preceding token and introduces metadata even without
+whitespace. For example, ``[a^b x]`` reads as two symbols, ``a`` and ``x``,
+with metadata ``{:tag b}`` on ``x``. The forms ``:^foo`` and ``ns/^foo``
+are invalid in both builds.
 
 A leading ``#`` starts a dispatch form, but ``#`` within a name is ordinary
 text. For example, ``a#`` and ``:kw#kw`` each form a single token.
