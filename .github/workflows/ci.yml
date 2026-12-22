@@ -103,7 +103,7 @@ jobs:
       run: cmake --build build --config Release
 
     - name: Run tests
-      run: ctest --test-dir build -C Release --output-on-failure
+      run: ctest --test-dir build -C Release --no-tests=error --output-on-failure
 
     - name: Configure CMake with Debug mode and sanitizers
       run: cmake -B build-debug -DEDN_ENABLE_DEBUG=ON
@@ -112,7 +112,7 @@ jobs:
       run: cmake --build build-debug --config Debug
 
     - name: Run tests with sanitizers
-      run: ctest --test-dir build-debug -C Debug --output-on-failure
+      run: ctest --test-dir build-debug -C Debug --no-tests=error --output-on-failure
 
   test-install:
     name: Test make install (ubuntu-latest${{ matrix.flags && format(', {0}', matrix.flags) || '' }})
