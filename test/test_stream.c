@@ -261,6 +261,21 @@ TEST(scalar_parity) {
 #endif
 }
 
+TEST(number_boundaries) {
+    compare_vector("[1\\a 1N\\b +1.2\\space #_1\\c]");
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_vector("[1/2\\a 0xff\\b]");
+#endif
+}
+
+TEST(scalar_error_ranges) {
+    compare_error("\\u1");
+    compare_error("[\\u1\n 0]");
+    compare_error("[\\u12Z3 0]");
+    compare_error("[##wrong 0]");
+    compare_error("[#_##wrong\n 1]");
+}
+
 TEST(structural_errors) {
     const char* cases[] = {
         "]",           "  )",      "}",     "(]",     "[1\n 2)",  " { :x 42 ]",
@@ -367,6 +382,11 @@ TEST(errors) {
 }
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+TEST(skip_metadata) {
+    check_events("[^:a [f] g]", 2, EDN_READER_SKIP_REST, "0[ 1^ 1!^:a [f] 1!g 0[^:a [f] g]", true);
+    check_events("[^:a f g]", 2, EDN_READER_SKIP_NEXT, "0[ 1^ 1!:a 1^:a f 1g 0[^:a f g]", true);
+}
+
 TEST(clojure) {
     check_splits("#:ns {:x ^:a [1/2]}", 0, 0, "0#:ns 0{ 1:x* 1^ 1:a 1[ 21/2 1] 0}");
     check_splits("[^:a #:ns {:x 1} 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");
@@ -393,11 +413,14 @@ int main(void) {
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
     RUN_TEST(scalar_parity);
+    RUN_TEST(number_boundaries);
+    RUN_TEST(scalar_error_ranges);
     RUN_TEST(structural_errors);
     RUN_TEST(discard_validation);
     RUN_TEST(token_limits);
     RUN_TEST(errors);
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    RUN_TEST(skip_metadata);
     RUN_TEST(clojure);
 #endif
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION

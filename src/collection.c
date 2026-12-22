@@ -268,6 +268,31 @@ edn_value_t* edn_read_set(edn_parser_t* parser) {
     return value;
 }
 
+static edn_value_t* qualify_key(edn_arena_t* arena, edn_value_t* key, const char* ns,
+                                size_t length) {
+    if (key->type != EDN_TYPE_KEYWORD && key->type != EDN_TYPE_SYMBOL)
+        return key;
+    const edn_name_t* name = key->type == EDN_TYPE_KEYWORD ? &key->as.keyword : &key->as.symbol;
+    if (name->namespace) {
+        if (name->ns_length != 1 || name->namespace[0] != '_')
+            return key;
+        ns = NULL;
+        length = 0;
+    }
+
+    /* A tag reader can return a shared value. Qualifying it must not change the original. */
+    edn_value_t* copy = edn_arena_alloc_value(arena);
+    if (!copy)
+        return NULL;
+    *copy = *key;
+    copy->arena = arena;
+    copy->cached_hash = 0;
+    edn_name_t* qualified = key->type == EDN_TYPE_KEYWORD ? &copy->as.keyword : &copy->as.symbol;
+    qualified->namespace = ns;
+    qualified->ns_length = length;
+    return copy;
+}
+
 static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* value_start,
                                           const char* ns_name, size_t ns_length) {
     parser->current++;
@@ -307,78 +332,13 @@ static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* valu
             return NULL;
         }
 
-        edn_value_t* final_key = key;
-
-        if (ns_name != NULL && key->type == EDN_TYPE_KEYWORD) {
-            if (key->as.keyword.namespace == NULL) {
-                final_key = edn_arena_alloc_value(parser->arena);
-                if (final_key == NULL) {
-                    edn_leave_depth(parser);
-                    edn_parser_set_error(parser, EDN_ERROR_OUT_OF_MEMORY,
-                                         "Out of memory allocating namespaced keyword", value_start,
-                                         parser->current);
-                    return NULL;
-                }
-
-                final_key->type = EDN_TYPE_KEYWORD;
-                final_key->as.keyword.namespace = ns_name;
-                final_key->as.keyword.ns_length = ns_length;
-                final_key->as.keyword.name = key->as.keyword.name;
-                final_key->as.keyword.name_length = key->as.keyword.name_length;
-                final_key->arena = parser->arena;
-            } else if (key->as.keyword.ns_length == 1 && key->as.keyword.namespace[0] == '_') {
-                final_key = edn_arena_alloc_value(parser->arena);
-                if (final_key == NULL) {
-                    edn_leave_depth(parser);
-                    edn_parser_set_error(parser, EDN_ERROR_OUT_OF_MEMORY,
-                                         "Out of memory allocating keyword", value_start,
-                                         parser->current);
-                    return NULL;
-                }
-
-                final_key->type = EDN_TYPE_KEYWORD;
-                final_key->as.keyword.namespace = NULL;
-                final_key->as.keyword.ns_length = 0;
-                final_key->as.keyword.name = key->as.keyword.name;
-                final_key->as.keyword.name_length = key->as.keyword.name_length;
-                final_key->arena = parser->arena;
-            }
-        }
-
-        if (ns_name != NULL && key->type == EDN_TYPE_SYMBOL) {
-            if (key->as.symbol.namespace == NULL) {
-                final_key = edn_arena_alloc_value(parser->arena);
-                if (final_key == NULL) {
-                    edn_leave_depth(parser);
-                    edn_parser_set_error(parser, EDN_ERROR_OUT_OF_MEMORY,
-                                         "Out of memory allocating namespaced symbol", value_start,
-                                         parser->current);
-                    return NULL;
-                }
-
-                final_key->type = EDN_TYPE_SYMBOL;
-                final_key->as.symbol.namespace = ns_name;
-                final_key->as.symbol.ns_length = ns_length;
-                final_key->as.symbol.name = key->as.symbol.name;
-                final_key->as.symbol.name_length = key->as.symbol.name_length;
-                final_key->arena = parser->arena;
-            } else if (key->as.symbol.ns_length == 1 && key->as.symbol.namespace[0] == '_') {
-                final_key = edn_arena_alloc_value(parser->arena);
-                if (final_key == NULL) {
-                    edn_leave_depth(parser);
-                    edn_parser_set_error(parser, EDN_ERROR_OUT_OF_MEMORY,
-                                         "Out of memory allocating symbol", value_start,
-                                         parser->current);
-                    return NULL;
-                }
-
-                final_key->type = EDN_TYPE_SYMBOL;
-                final_key->as.symbol.namespace = NULL;
-                final_key->as.symbol.ns_length = 0;
-                final_key->as.symbol.name = key->as.symbol.name;
-                final_key->as.symbol.name_length = key->as.symbol.name_length;
-                final_key->arena = parser->arena;
-            }
+        edn_value_t* final_key =
+            ns_name ? qualify_key(parser->arena, key, ns_name, ns_length) : key;
+        if (!final_key) {
+            edn_leave_depth(parser);
+            edn_parser_set_error(parser, EDN_ERROR_OUT_OF_MEMORY,
+                                 "Out of memory qualifying map key", value_start, parser->current);
+            return NULL;
         }
 
         edn_value_t** pair = reserve_items(parser, 2);

@@ -223,6 +223,13 @@ static inline size_t edn_index_slot(const edn_collection_index_t* index, size_t 
                                : ((const size_t*) (index + 1))[slot];
 }
 
+typedef struct {
+    const char* namespace;
+    size_t ns_length;
+    const char* name;
+    size_t name_length;
+} edn_name_t;
+
 /* Internal value structure */
 struct edn_value {
     edn_type_t type;
@@ -274,18 +281,8 @@ struct edn_value {
             char* decoded; /* Lazy-decoded string (NULL until needed) */
             size_t decoded_length;
         } string;
-        struct {
-            const char* namespace; /* NULL if no namespace, points into input (zero-copy) */
-            size_t ns_length;      /* 0 if no namespace */
-            const char* name;      /* Points into input (zero-copy) */
-            size_t name_length;    /* Length of name */
-        } symbol;
-        struct {
-            const char* namespace; /* NULL if no namespace, points into input (zero-copy) */
-            size_t ns_length;      /* 0 if no namespace */
-            const char* name;      /* Points into input (zero-copy) */
-            size_t name_length;    /* Length of name */
-        } keyword;
+        edn_name_t symbol;
+        edn_name_t keyword;
         struct {
             edn_value_t** elements;
             size_t count;

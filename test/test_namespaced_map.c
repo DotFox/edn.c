@@ -12,6 +12,23 @@
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
 
+TEST(rewritten_keys_keep_source_and_metadata) {
+    const char* input = "#:ns{:id 1 :_/age 2 ^:k sym 3 ^:k _/s 4 :x/y 5}";
+    const char* keys[] = {":id", ":_/age", "^:k sym", "^:k _/s", ":x/y"};
+    edn_result_t r = edn_read_document(input, 0);
+    assert(r.error == EDN_OK);
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        const edn_value_t* key = edn_map_get_key(r.value, i);
+        size_t start, end;
+        assert(edn_source_position(key, &start, &end));
+        assert_uint_eq(start, strstr(input, keys[i]) - input);
+        assert_uint_eq(end - start, strlen(keys[i]));
+        if (keys[i][0] == '^')
+            assert(edn_map_get_keyword(edn_value_meta(key), "k"));
+    }
+    edn_free(r.value);
+}
+
 TEST(basic_namespaced_map) {
     /* #:foo{:x 1 :y 2} should be equivalent to {:foo/x 1 :foo/y 2} */
     edn_result_t result = edn_read("#:foo{:x 1 :y 2}", 0);
@@ -546,6 +563,7 @@ int main(void) {
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     printf("Running namespaced map tests:\n");
 
+    RUN_TEST(rewritten_keys_keep_source_and_metadata);
     RUN_TEST(basic_namespaced_map);
     RUN_TEST(namespaced_map_with_already_namespaced_keys);
     RUN_TEST(namespaced_map_with_non_keyword_keys);

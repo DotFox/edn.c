@@ -22,9 +22,11 @@ edn_value_t* edn_read_symbolic_value(edn_parser_t* parser) {
         value = NAN;
         ptr += 3;
     } else {
+        while (ptr < parser->end && !is_delimiter((unsigned char) *ptr))
+            ptr++;
         edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX,
                              "Invalid symbolic value (expected ##Inf, ##-Inf, or ##NaN)",
-                             value_start, parser->end);
+                             value_start, ptr);
         return NULL;
     }
 

@@ -276,9 +276,9 @@ TEST(error_positions_with_truncated_character) {
     assert_uint_eq(result.error_start.offset, 0);
     assert_uint_eq(result.error_start.line, 1);
     assert_uint_eq(result.error_start.column, 1);
-    assert_uint_eq(result.error_end.offset, 6);
+    assert_uint_eq(result.error_end.offset, 4);
     assert_uint_eq(result.error_end.line, 1);
-    assert_uint_eq(result.error_end.column, 7);
+    assert_uint_eq(result.error_end.column, 5);
 }
 
 TEST(error_positions_with_large_unread_tail) {

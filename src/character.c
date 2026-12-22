@@ -3,70 +3,32 @@
 
 #include "edn_internal.h"
 
+static const char* scan_unicode_escape(const char* ptr, const char* end, uint32_t* codepoint) {
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-static bool parse_unicode_escape(const char* ptr, const char* end, uint32_t* codepoint,
-                                 int* digits_consumed) {
-    if (ptr + 4 > end) {
-        return false;
-    }
-
+    const size_t max_digits = 6;
+#else
+    const size_t max_digits = 4;
+#endif
+    const char* start = ptr;
     uint32_t result = 0;
-    int i = 0;
-
-    /* Parse up to 6 hex digits, minimum 4 required */
-    for (; i < 6 && ptr + i < end; i++) {
-        char h = ptr[i];
+    while (ptr < end && (size_t) (ptr - start) < max_digits) {
+        char h = *ptr;
         uint32_t digit;
-
         if (h >= '0' && h <= '9') {
             digit = h - '0';
         } else if (h >= 'a' && h <= 'f') {
-            digit = 10 + (h - 'a');
+            digit = h - 'a' + 10;
         } else if (h >= 'A' && h <= 'F') {
-            digit = 10 + (h - 'A');
+            digit = h - 'A' + 10;
         } else {
             break;
         }
-
         result = (result << 4) | digit;
+        ptr++;
     }
-
-    if (i < 4) {
-        return false;
-    }
-
     *codepoint = result;
-    *digits_consumed = i;
-    return true;
+    return ptr;
 }
-#else
-static bool parse_unicode_escape(const char* ptr, const char* end, uint32_t* codepoint) {
-    if (ptr + 4 > end) {
-        return false;
-    }
-
-    uint32_t result = 0;
-    for (int i = 0; i < 4; i++) {
-        char h = ptr[i];
-        uint32_t digit;
-
-        if (h >= '0' && h <= '9') {
-            digit = h - '0';
-        } else if (h >= 'a' && h <= 'f') {
-            digit = 10 + (h - 'a');
-        } else if (h >= 'A' && h <= 'F') {
-            digit = 10 + (h - 'A');
-        } else {
-            return false;
-        }
-
-        result = (result << 4) | digit;
-    }
-
-    *codepoint = result;
-    return true;
-}
-#endif
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
 static bool parse_octal_escape(const char* ptr, const char* end, uint32_t* codepoint,
@@ -156,7 +118,7 @@ size_t edn_decode_utf8_char(const char* ptr, const char* end, uint32_t* codepoin
 }
 
 static bool match_string(const char* ptr, const char* end, const char* str, size_t len) {
-    if (ptr + len > end) {
+    if ((size_t) (end - ptr) < len) {
         return false;
     }
     return memcmp(ptr, str, len) == 0;
@@ -212,24 +174,16 @@ edn_value_t* edn_read_character(edn_parser_t* parser) {
              ((ptr[1] >= '0' && ptr[1] <= '9') || (ptr[1] >= 'a' && ptr[1] <= 'f') ||
               (ptr[1] >= 'A' && ptr[1] <= 'F'))) {
         ptr++;
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        int digits_consumed;
-        if (!parse_unicode_escape(ptr, end, &codepoint, &digits_consumed)) {
+        const char* digits = ptr;
+        ptr = scan_unicode_escape(ptr, end, &codepoint);
+        if (ptr - digits < 4) {
+            if (ptr < end && !is_delimiter((unsigned char) *ptr))
+                ptr++;
             edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,
                                  "Invalid Unicode escape sequence in character literal", start,
-                                 ptr + 4);
+                                 ptr);
             return NULL;
         }
-        ptr += digits_consumed;
-#else
-        if (!parse_unicode_escape(ptr, end, &codepoint)) {
-            edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,
-                                 "Invalid Unicode escape sequence in character literal", start,
-                                 ptr + 4);
-            return NULL;
-        }
-        ptr += 4;
-#endif
     } else if ((unsigned char) *ptr >= 0x80) {
         /* A character outside ASCII is written as itself, in UTF-8 */
         size_t length = edn_decode_utf8_char(ptr, end, &codepoint);

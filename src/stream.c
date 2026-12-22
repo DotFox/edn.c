@@ -169,6 +169,9 @@ static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t 
         if (frame->kind == FRAME_META) {
             frame->kind = FRAME_PREFIX;
             frame->metadata = true;
+            /* SKIP_REST reports the annotated form once, when its target completes. */
+            if (frame->skip == EDN_READER_SKIP_REST)
+                return;
         }
 #endif
         bool key = false;

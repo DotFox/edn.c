@@ -140,24 +140,9 @@ static inline void set_number_error(edn_parser_t* parser, const char* start, con
 }
 
 static inline bool validate_number_delimiter(edn_parser_t* parser, const char* start) {
-    if (parser->current >= parser->end) {
-        return true; /* EOF is valid */
-    }
-
-    unsigned char next = (unsigned char) *parser->current;
-
-    /* Whitespace: space, tab, newline, CR, comma, etc. */
-    if (next == ' ' || next == ',' || next == ';' || (next >= 0x09 && next <= 0x0D) ||
-        (next >= 0x1C && next <= 0x1F)) {
+    if (parser->current >= parser->end || is_delimiter((unsigned char) *parser->current)) {
         return true;
     }
-
-    /* Structural delimiters: ), ], }, ", (, [, { */
-    if (next == ')' || next == ']' || next == '}' || next == '"' || next == '(' || next == '[' ||
-        next == '{') {
-        return true;
-    }
-
     set_number_error(parser, start, "Number must be followed by whitespace or delimiter");
     return false;
 }

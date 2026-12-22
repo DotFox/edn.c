@@ -81,7 +81,9 @@ The ``kind`` field of ``edn_event_t`` identifies the event.
    form skipped by ``EDN_READER_SKIP_NEXT`` or ``EDN_READER_SKIP_REST``.
    Nested contents and ``#_`` discards produce no events. The type is
    ``EDN_TYPE_NIL`` and the value is NULL. A skip of the remaining collection
-   stays in effect until the collection closes.
+   stays in effect until the collection closes. Returning
+   ``EDN_READER_SKIP_REST`` on a caret reports the annotated form once,
+   including its metadata.
 
 The event, its value and all views into that value are borrowed for
 the callback only. Copy any data you want to keep. Never free the value.
@@ -175,9 +177,9 @@ error, callback abort or finish, further calls return
 Examples
 ========
 
-Read a map from standard input and print only the integer values of
-``:id`` and ``:age``. The callback chooses which values to skip before
-their first byte is processed.
+Read an ordinary map from standard input and print the integer values of
+``:id`` and ``:age``. Ignore tagged keys and values. The callback chooses
+which values to skip before their first byte is processed.
 
 .. code-block:: c
 
@@ -191,10 +193,12 @@ their first byte is processed.
        if (e->depth != 1)
            return EDN_READER_CONTINUE;
 
+       bool plain = e->kind == EDN_EVENT_VALUE &&
+                    e->start.offset == e->form_start.offset;
        if (e->is_map_key) {
            const char *ns, *name;
            size_t len;
-           if (edn_keyword_get(e->value, &ns, NULL, &name, &len) && !ns) {
+           if (plain && edn_keyword_get(e->value, &ns, NULL, &name, &len) && !ns) {
                for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
                    if (strlen(keys[i]) == len && !memcmp(name, keys[i], len))
                        return EDN_READER_CONTINUE;
@@ -203,7 +207,7 @@ their first byte is processed.
        }
 
        int64_t n;
-       if (edn_int64_get(e->value, &n))
+       if (plain && edn_int64_get(e->value, &n))
            printf("%lld\n", (long long)n);
        return EDN_READER_CONTINUE;
    }
