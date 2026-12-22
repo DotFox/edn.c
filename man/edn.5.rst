@@ -221,13 +221,16 @@ text. For example, ``a#`` and ``:kw#kw`` each form a single token.
 An invalid character within a token causes an error. For example,
 ``1#foo``, ``\a#`` and ``##NaN123`` are invalid.
 
-Control bytes U+0000 through U+0008, U+000E through U+001B and U+007F are
+Control bytes U+0001 through U+0008, U+000E through U+001B and U+007F are
 valid within symbols and keywords. The C string ``"[foo\bbar]"`` contains a
 single symbol with a backspace in its name. In ``"[foo\tbar]"`` the tab
 separates two symbols.
 
-Pass the input length explicitly for embedded NUL bytes. The following
-vector contains one symbol with a three-byte name.
+By default, a NUL byte in a symbol, keyword or tag is a syntax error.
+The *Clojure extension* accepts it. Pass the input length explicitly
+because a length of zero selects ``strlen()``, which stops at the first
+NUL. With the extension, this vector contains one symbol with a
+three-byte name.
 
 .. code-block:: c
 

@@ -227,13 +227,16 @@ text. For example, \fBa#\fP and \fB:kw#kw\fP each form a single token.
 An invalid character within a token causes an error. For example,
 \fB1#foo\fP, \fB\ea#\fP and \fB##NaN123\fP are invalid.
 .sp
-Control bytes U+0000 through U+0008, U+000E through U+001B and U+007F are
+Control bytes U+0001 through U+0008, U+000E through U+001B and U+007F are
 valid within symbols and keywords. The C string \fB\(dq[foo\ebbar]\(dq\fP contains a
 single symbol with a backspace in its name. In \fB\(dq[foo\etbar]\(dq\fP the tab
 separates two symbols.
 .sp
-Pass the input length explicitly for embedded NUL bytes. The following
-vector contains one symbol with a three\-byte name.
+By default, a NUL byte in a symbol, keyword or tag is a syntax error.
+The \fIClojure extension\fP accepts it. Pass the input length explicitly
+because a length of zero selects \fBstrlen()\fP, which stops at the first
+NUL. With the extension, this vector contains one symbol with a
+three\-byte name.
 .INDENT 0.0
 .INDENT 3.5
 .sp

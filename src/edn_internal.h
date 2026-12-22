@@ -479,11 +479,17 @@ static inline edn_value_t* edn_arena_alloc_value(edn_arena_t* arena) {
  * 0 = valid character in identifiers
  */
 static const uint8_t DELIMITER_TABLE[256] = {
-    /* 0x00-0x1F: Control characters */
-    /* Following Clojure behavior: */
-    /* - Whitespace delimiters: 0x09-0x0D (tab, LF, VT, FF, CR) and 0x1C-0x1F (FS, GS, RS, US) */
-    /* - Valid in identifiers: 0x00-0x08, 0x0E-0x1B (and DEL, 0x7F) */
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
+/* 0x00-0x1F: Control characters */
+/* Following Clojure behavior: */
+/* - Whitespace delimiters: 0x09-0x0D (tab, LF, VT, FF, CR) and 0x1C-0x1F (FS, GS, RS, US) */
+/* - Valid in identifiers: 0x01-0x08, 0x0E-0x1B (and DEL, 0x7F) */
+/* - NUL (0x00) is valid in identifiers only with the Clojure extension. */
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    0, /* 0x00: NUL - valid in identifiers */
+#else
+    2, /* 0x00: NUL - invalid in identifiers */
+#endif
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
 
     /* 0x20-0x2F */
     1, /* 0x20: space - delimiter */

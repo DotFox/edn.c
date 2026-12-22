@@ -62,10 +62,17 @@ TEST(line_numbers_and_whitespace) {
 TEST(utf8_and_control_bytes) {
     const char input[] = {'[', 'a', 0, 27, ' ', (char) 0xcf, (char) 0x80, '}'};
     edn_result_t r = edn_read(input, sizeof(input));
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
     check_output(&r, NULL, input, sizeof(input),
                  "<input>:1:8: error: Mismatched closing delimiter in vector\n"
                  "1 | [a\\x00\\x1B \xcf\x80}\n"
                  "  |             ^ expected ']'\n");
+#else
+    check_output(&r, NULL, input, sizeof(input),
+                 "<input>:1:2: error: Invalid identifier\n"
+                 "1 | [a\\x00\\x1B \xcf\x80}\n"
+                 "  |  ^~~~~~~~~\n");
+#endif
 }
 
 TEST(mark_range) {

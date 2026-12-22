@@ -12,6 +12,7 @@ typedef struct {
     char text[1024];
     size_t used, events;
     const char* input;
+    size_t input_length;
     size_t action_at;
     edn_reader_action_t action;
     bool ranges;
@@ -19,11 +20,15 @@ typedef struct {
     size_t index;
 } capture_t;
 
-static void check_position(const char* input, edn_error_position_t pos) {
+static size_t capture_length(const capture_t* capture) {
+    return capture->input_length ? capture->input_length : strlen(capture->input);
+}
+
+static void check_position(const capture_t* capture, edn_error_position_t pos) {
     size_t line = 1, column = 1;
-    assert(pos.offset <= strlen(input));
+    assert(pos.offset <= capture_length(capture));
     for (size_t i = 0; i < pos.offset; i++) {
-        if (input[i] == '\n') {
+        if (capture->input[i] == '\n') {
             line++;
             column = 1;
         } else {
@@ -35,9 +40,9 @@ static void check_position(const char* input, edn_error_position_t pos) {
 }
 
 static void record_event(const edn_event_t* e, capture_t* capture) {
-    check_position(capture->input, e->start);
-    check_position(capture->input, e->end);
-    check_position(capture->input, e->form_start);
+    check_position(capture, e->start);
+    check_position(capture, e->end);
+    check_position(capture, e->form_start);
     assert(e->form_start.offset <= e->start.offset);
     assert(e->end.offset > e->start.offset);
     if (e->kind == EDN_EVENT_SKIPPED) {
@@ -63,9 +68,10 @@ static void record_event(const edn_event_t* e, capture_t* capture) {
             expected = edn_read_document(capture->input + start, end - start).value;
         }
         assert(expected && edn_type(expected) == e->type);
-        char* want = edn_write(expected);
-        char* got = edn_write(e->value);
-        assert_str_eq(got, want);
+        size_t want_len, got_len;
+        char* want = edn_write_string(expected, NULL, &want_len);
+        char* got = edn_write_string(e->value, NULL, &got_len);
+        assert(want && got && want_len == got_len && !memcmp(got, want, want_len));
         free(got);
         free(want);
         if (!capture->vector)
@@ -116,7 +122,7 @@ static edn_reader_action_t capture_event(const edn_event_t* e, void* context) {
 static edn_result_t read_split(capture_t* capture, size_t split,
                                const edn_reader_options_t* options) {
     const char* input = capture->input;
-    size_t length = strlen(input);
+    size_t length = capture_length(capture);
     edn_reader_t* reader = edn_reader_create_with_options(capture_event, capture, options);
     edn_result_t result = {0};
     if (!split) {
@@ -234,8 +240,8 @@ static void compare_error(const char* input) {
         assert_str_eq(got.error_message, expected.error_message);
         assert_uint_eq(got.error_start.offset, expected.error_start.offset);
         assert_uint_eq(got.error_end.offset, expected.error_end.offset);
-        check_position(input, got.error_start);
-        check_position(input, got.error_end);
+        check_position(&capture, got.error_start);
+        check_position(&capture, got.error_end);
     }
 }
 
@@ -268,6 +274,40 @@ TEST(scalar_parity) {
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
     compare_vector("[1_000 \"\"\"\n  string\n  \"\"\"]");
 #endif
+}
+
+static void check_nul_identifier(const char* input, size_t length) {
+    edn_result_t tree = edn_read_document(input, length);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    assert(tree.error == EDN_OK);
+    size_t written;
+    char* out = edn_write_string(tree.value, NULL, &written);
+    assert(out && written == length && !memcmp(out, input, length));
+    free(out);
+#else
+    assert(tree.error == EDN_ERROR_INVALID_SYNTAX);
+#endif
+    for (size_t split = 0; split <= length; split++) {
+        capture_t capture = {.input = input, .input_length = length};
+        edn_result_t got = read_split(&capture, split, NULL);
+        assert_int_eq(got.error, tree.error);
+        if (got.error) {
+            assert_uint_eq(got.error_start.offset, tree.error_start.offset);
+            assert_uint_eq(got.error_end.offset, tree.error_end.offset);
+            assert_uint_eq(capture.events, 0);
+        } else {
+            assert_uint_eq(capture.events, input[0] == '#' ? 2 : 1);
+        }
+    }
+    edn_free(tree.value);
+}
+
+TEST(nul_in_identifier) {
+    check_nul_identifier("a\0b", 3);
+    check_nul_identifier("\0x", 2);
+    check_nul_identifier(":ns/a\0", 6);
+    check_nul_identifier(":a\0b/x", 6);
+    check_nul_identifier("#a\0b 1", 6);
 }
 
 TEST(trailing_colon) {
@@ -379,8 +419,8 @@ static void check_limit(const char* input, size_t limit, size_t error_start, boo
             assert(r.error == EDN_ERROR_TOKEN_TOO_LARGE);
             assert_uint_eq(r.error_start.offset, error_start);
             assert_uint_eq(r.error_end.offset, error_start + limit + 1);
-            check_position(input, r.error_start);
-            check_position(input, r.error_end);
+            check_position(&capture, r.error_start);
+            check_position(&capture, r.error_end);
         }
     }
 }
@@ -520,6 +560,7 @@ int main(void) {
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
     RUN_TEST(scalar_parity);
+    RUN_TEST(nul_in_identifier);
     RUN_TEST(trailing_colon);
     RUN_TEST(number_boundaries);
     RUN_TEST(scalar_error_ranges);
