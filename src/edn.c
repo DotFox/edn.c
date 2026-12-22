@@ -93,7 +93,7 @@ static inline bool edn_seek_value(edn_parser_t* parser) {
 }
 
 static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_options_t* options,
-                              bool document) {
+                              bool document, edn_arena_t* arena) {
     edn_result_t result = {0};
 
     if (!input) {
@@ -112,7 +112,12 @@ static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_
     parser.end = input + length;
     parser.depth = 0;
     parser.max_depth = EDN_DEFAULT_MAX_DEPTH;
-    parser.arena = edn_arena_create();
+    parser.arena = arena ? arena : edn_arena_create();
+    if (!parser.arena) {
+        result.error = EDN_ERROR_OUT_OF_MEMORY;
+        result.error_message = "Out of memory allocating parser arena";
+        return result;
+    }
     parser.error = EDN_OK;
     parser.error_message = NULL;
     parser.error_start = NULL;
@@ -185,38 +190,61 @@ static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_
         options != NULL &&
         opts_size >= offsetof(edn_parse_options_t, eof_value) + sizeof(options->eof_value) &&
         options->eof_value != NULL;
-    if (result.error == EDN_ERROR_UNEXPECTED_EOF && reached_eof && eof_value_available) {
-        if (parser.arena != NULL) {
+    if (!document && result.error == EDN_ERROR_UNEXPECTED_EOF && reached_eof &&
+        eof_value_available) {
+        if (!arena) {
             edn_arena_destroy(parser.arena);
         }
         result.value = options->eof_value;
         result.error = EDN_OK;
         result.error_message = NULL;
-    } else {
-        /* Free arena if parsing failed (no value was created) or if value is a singleton */
-        if (parser.arena != NULL && (result.value == NULL || result.value->arena == NULL)) {
-            edn_arena_destroy(parser.arena);
-        }
+    } else if (!arena && (!result.value || !result.value->arena)) {
+        edn_arena_destroy(parser.arena);
     }
 
     return result;
 }
 
 edn_result_t edn_read(const char* input, size_t length) {
-    return edn_parse(input, length, NULL, false);
+    return edn_parse(input, length, NULL, false, NULL);
 }
 
 edn_result_t edn_read_document(const char* input, size_t length) {
-    return edn_parse(input, length, NULL, true);
+    return edn_parse(input, length, NULL, true, NULL);
 }
 
 edn_result_t edn_read_with_options(const char* input, size_t length,
                                    const edn_parse_options_t* options) {
-    return edn_parse(input, length, options, false);
+    return edn_parse(input, length, options, false, NULL);
+}
+
+static edn_result_t context_parse(edn_context_t* context, const char* input, size_t length,
+                                  const edn_parse_options_t* options, bool document) {
+    if (!context || context->reading) {
+        edn_result_t error = {0};
+        error.error = context ? EDN_ERROR_INVALID_STATE : EDN_ERROR_INVALID_ARGUMENT;
+        error.error_message = context ? "Context is already reading" : "Context is NULL";
+        return error;
+    }
+    edn_context_reset(context);
+    context->reading = true;
+    edn_result_t result = edn_parse(input, length, options, document, context->arena);
+    context->reading = false;
+    return result;
+}
+
+edn_result_t edn_context_read(edn_context_t* context, const char* input, size_t length,
+                              const edn_parse_options_t* options) {
+    return context_parse(context, input, length, options, false);
+}
+
+edn_result_t edn_context_read_document(edn_context_t* context, const char* input, size_t length,
+                                       const edn_parse_options_t* options) {
+    return context_parse(context, input, length, options, true);
 }
 
 void edn_free(edn_value_t* value) {
-    if (!value || !value->arena) {
+    if (!value || !value->arena || value->arena->retention_limit) {
         return;
     }
     edn_arena_destroy(value->arena);

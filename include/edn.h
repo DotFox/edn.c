@@ -137,7 +137,7 @@ EDN_API edn_result_t edn_read_document(const char* input, size_t length);
 
 /**
  * Free the parsed root and all associated memory. Never free a child
- * separately. This invalidates all values and views owned by the tree.
+ * separately. Values borrowed from a reader context belong to that context.
  *
  * @param value Value to free (may be NULL)
  */
@@ -668,7 +668,7 @@ EDN_API void edn_external_unregister_type(uint32_t type_id);
  *
  * This function is intended for use within tagged literal readers to allocate
  * memory for external data structures. Memory allocated from the arena is
- * automatically freed when the EDN value is freed with edn_free().
+ * valid until the tree is freed or its reader context is reset or destroyed.
  *
  * @param arena Arena allocator (passed to reader function)
  * @param size Number of bytes to allocate
@@ -858,6 +858,41 @@ typedef struct {
  */
 EDN_API edn_result_t edn_read_with_options(const char* input, size_t length,
                                            const edn_parse_options_t* options);
+
+/**
+ * A reusable reader for one document at a time. Creation returns NULL on
+ * allocation failure. Do not use a context concurrently or recursively.
+ */
+typedef struct edn_context edn_context_t;
+
+EDN_API edn_context_t* edn_context_create(void);
+EDN_API void edn_context_destroy(edn_context_t* context);
+
+/** Invalidate all borrowed results and release blocks over the retention limit. */
+EDN_API void edn_context_reset(edn_context_t* context);
+
+/**
+ * Limit arena capacity retained across reads (default 1 MiB, minimum 16 KiB).
+ * Takes effect on the next reset or read. Does not limit document size.
+ */
+EDN_API void edn_context_set_retention_limit(edn_context_t* context, size_t bytes);
+
+/**
+ * Read the first value with optional parse options. Each call resets the
+ * context, even on error. Keep input alive and unchanged while using the
+ * result. Values and views are borrowed until the next read, reset or
+ * destruction. Do not call edn_free() on them. A supplied eof_value
+ * remains caller-owned.
+ */
+EDN_API edn_result_t edn_context_read(edn_context_t* context, const char* input, size_t length,
+                                      const edn_parse_options_t* options);
+
+/**
+ * Require exactly one value with the same lifetime as edn_context_read().
+ * An empty document is always an error, regardless of options->eof_value.
+ */
+EDN_API edn_result_t edn_context_read_document(edn_context_t* context, const char* input,
+                                               size_t length, const edn_parse_options_t* options);
 
 /**
  * Metadata API (optional, requires EDN_ENABLE_CLOJURE_EXTENSION)

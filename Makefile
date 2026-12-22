@@ -194,10 +194,13 @@ bench: bench/bench_integration
 
 # Run serially even when the binaries are built with -j.
 .PHONY: bench-baseline
-bench-baseline: bench/bench_memory bench/bench_lookup bench/bench_writer bench/bench_integration
+bench-baseline: bench/bench_memory bench/bench_lookup bench/bench_writer bench/bench_context bench/bench_integration
 	$(Q)for benchmark in $^; do ./$$benchmark || exit 1; done
 
-.PHONY: bench-memory bench-lookup bench-writer
+.PHONY: bench-memory bench-lookup bench-writer bench-context
+bench-context: bench/bench_context
+	@./$<
+
 bench-memory: bench/bench_memory
 	@./$<
 
@@ -475,7 +478,8 @@ help:
 	@echo "  make tui              - Build TUI viewer (examples/edn_tui)"
 	@echo "  make examples         - Build all example programs"
 	@echo "  make bench            - Build and run quick benchmark (C integration)"
-	@echo "  make bench-baseline   - Run memory, lookup, writer and parser benchmarks"
+	@echo "  make bench-baseline   - Run memory, lookup, writer, context and parser benchmarks"
+	@echo "  make bench-context    - Compare fresh and reusable readers"
 	@echo "  make bench-memory     - Measure reader allocations and arena usage"
 	@echo "  make bench-lookup     - Measure first and repeated keyword lookups"
 	@echo "  make bench-writer     - Measure serialization throughput"

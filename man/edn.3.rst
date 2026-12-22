@@ -48,21 +48,24 @@ The syntax accepted by the reader is described in **edn**\ (5).
 Memory
 ------
 
-Every value of one parse lives in a single allocation arena that belongs to
-the tree. Call ``edn_free()`` once, on the value returned by the reader, to
-release all of it. Values returned by accessors are part of the tree: they
-stay valid until the tree is freed and must not be freed separately.
+Call ``edn_free()`` once on the root returned by ``edn_read()``,
+``edn_read_document()`` or ``edn_read_with_options()``. A caller-supplied EOF
+value keeps its original owner. Never free child values separately.
+
+For repeated reads, ``edn_context_read()`` and ``edn_context_read_document()``
+borrow memory from a reusable context. Its next read, reset or destruction
+invalidates the entire tree. See **edn_read**\ (3).
 
 The reader does not copy its input. Strings are decoded from it on first
 access, and the names of symbols, keywords and tags as well as the digits of
 big numbers are returned as pointers into it. Keep the input buffer alive and
-unmodified until the tree is freed.
+unmodified for the lifetime of the tree.
 
 Manual pages
 ============
 
 **edn_read**\ (3)
-   Reading a value, error reporting, parse options, freeing.
+   Reading a value, error reporting, parse options, reusable contexts, freeing.
 
 **edn_type**\ (3)
    Value types, type predicates, booleans.
@@ -194,19 +197,20 @@ value, for example ``-EDN_ERROR_INVALID_ARGUMENT``, on failure.
    The writer cannot serialize the value.
 
 ``EDN_ERROR_INVALID_ARGUMENT``
-   An invalid argument was passed to the writer or the emitter.
+   A context read received a null context, or a writer or emitter argument
+   was invalid.
 
 ``EDN_ERROR_IO_FAILURE``
    Writing to a ``FILE`` failed.
 
 ``EDN_ERROR_INVALID_STATE``
-   The emitter was called in an order it does not allow.
+   A context read was called recursively, or emitter calls were out of order.
 
 Thread safety
 =============
 
 The reader keeps no global state, so different threads may parse different
-inputs at the same time.
+inputs at the same time. Give each thread its own reader context.
 
 A value tree must not be used by more than one thread at a time. Some
 accessors store results in the tree on first use, for example

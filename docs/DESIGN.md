@@ -77,14 +77,9 @@ EDN.C is a high-performance, zero-copy EDN (Extensible Data Notation) parser wri
 
 **Solution**: Arena allocator (bump pointer allocation).
 
-```c
-typedef struct edn_arena {
-    void* buffer;        // Current allocation block
-    size_t used;         // Bytes used in current block
-    size_t capacity;     // Total block capacity
-    void* first_block;   // First block in chain (for cleanup)
-} edn_arena_t;
-```
+The arena starts with a 16 KiB block. When the current block fills up,
+the allocator advances to another block. Growth starts at 64 KiB and
+doubles up to 256 KiB. Larger requests get a block sized to fit.
 
 **Benefits**:
 - **Fast allocation**: Bump pointer, no free list traversal
@@ -94,7 +89,7 @@ typedef struct edn_arena {
 
 **Trade-offs**:
 - Cannot free individual values (acceptable for parse trees)
-- Memory held until entire tree freed (acceptable for EDN use case)
+- Memory held until the tree is freed or its context is reset or destroyed
 
 **Implementation**: `src/arena.c`
 
@@ -293,7 +288,7 @@ bool edn_value_equal(const edn_value_t* a, const edn_value_t* b) {
 ```
 
 **Hash function**: FNV-1a with XOR for commutative collections
-- Memoized in `cached_hash` field
+- The 32-bit `cached_hash` folds the two halves of the 64-bit hash. A match still requires a full equality check.
 - Guarantees: `equal(a, b) => hash(a) == hash(b)`
 
 **Recursion limit**: 100 levels (prevents stack overflow)
@@ -415,7 +410,7 @@ edn_result_t r = edn_read_with_options("#inst \"2024-01-01T00:00:00Z\"", 0, &opt
 
 ### Memory Usage
 - **Arena overhead**: ~1-2% of total allocations
-- **Value size**: 64 bytes per value (includes type tag, data, metadata)
+- **Value size**: 64 bytes on x86-64, or 80 with the Clojure extension
 - **Collections**: 8 bytes per element (pointer array)
 - **Strings**: Zero-copy (no allocation) or decoded (cached)
 
@@ -474,16 +469,18 @@ edn_result_t r = edn_read_with_options("#inst \"2024-01-01T00:00:00Z\"", 0, &opt
 
 **When to reconsider**: If profiling shows equality is bottleneck (unlikely).
 
-### 5. Single Arena (No Pooling)
-**Decision**: One arena per parse, freed together.
+### 5. Arena ownership
 
-**Rationale**:
-- EDN parse trees are typically short-lived (parse → use → free)
-- Single `edn_free()` call is simple and safe
-- No need for complex pooling or reference counting
-- Acceptable trade-off for EDN use case
+An ordinary read transfers the arena to the root, so independent results
+can coexist. A reader context keeps the arena and resets it before every
+read. All previous values and views expire together, including on errors.
 
-**When to reconsider**: If profiling shows allocation is bottleneck (unlikely with arena).
+Reset keeps a prefix of the block chain up to the retention limit (1 MiB
+by default) and frees the rest. The first block is part of the arena and
+always stays. During the next parse, blocks beyond the current one are
+unused, so the allocator can drop any that are too small for a request.
+This lets a workload reuse storage without keeping every large allocation
+from an occasional oversized document.
 
 ## Future Enhancements
 

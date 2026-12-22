@@ -74,20 +74,23 @@ calls, without a value tree.
 The syntax accepted by the reader is described in \fBedn\fP(5).
 .SS Memory
 .sp
-Every value of one parse lives in a single allocation arena that belongs to
-the tree. Call \fBedn_free()\fP once, on the value returned by the reader, to
-release all of it. Values returned by accessors are part of the tree: they
-stay valid until the tree is freed and must not be freed separately.
+Call \fBedn_free()\fP once on the root returned by \fBedn_read()\fP,
+\fBedn_read_document()\fP or \fBedn_read_with_options()\fP\&. A caller\-supplied EOF
+value keeps its original owner. Never free child values separately.
+.sp
+For repeated reads, \fBedn_context_read()\fP and \fBedn_context_read_document()\fP
+borrow memory from a reusable context. Its next read, reset or destruction
+invalidates the entire tree. See \fBedn_read\fP(3).
 .sp
 The reader does not copy its input. Strings are decoded from it on first
 access, and the names of symbols, keywords and tags as well as the digits of
 big numbers are returned as pointers into it. Keep the input buffer alive and
-unmodified until the tree is freed.
+unmodified for the lifetime of the tree.
 .SH Manual pages
 .INDENT 0.0
 .TP
 .B \fBedn_read\fP(3)
-Reading a value, error reporting, parse options, freeing.
+Reading a value, error reporting, parse options, reusable contexts, freeing.
 .TP
 .B \fBedn_type\fP(3)
 Value types, type predicates, booleans.
@@ -217,18 +220,19 @@ Nesting deeper than the configured limit.
 The writer cannot serialize the value.
 .TP
 .B \fBEDN_ERROR_INVALID_ARGUMENT\fP
-An invalid argument was passed to the writer or the emitter.
+A context read received a null context, or a writer or emitter argument
+was invalid.
 .TP
 .B \fBEDN_ERROR_IO_FAILURE\fP
 Writing to a \fBFILE\fP failed.
 .TP
 .B \fBEDN_ERROR_INVALID_STATE\fP
-The emitter was called in an order it does not allow.
+A context read was called recursively, or emitter calls were out of order.
 .UNINDENT
 .SH Thread safety
 .sp
 The reader keeps no global state, so different threads may parse different
-inputs at the same time.
+inputs at the same time. Give each thread its own reader context.
 .sp
 A value tree must not be used by more than one thread at a time. Some
 accessors store results in the tree on first use, for example

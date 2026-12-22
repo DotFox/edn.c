@@ -44,7 +44,12 @@ struct edn_arena {
     arena_block_t* current;
     arena_block_t* first;
     size_t next_block_size;
-    size_t total_allocated;
+    size_t retention_limit; /* Zero for independently owned trees. */
+};
+
+struct edn_context {
+    edn_arena_t* arena;
+    bool reading;
 };
 
 typedef struct edn_arena edn_arena_t;

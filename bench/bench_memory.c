@@ -79,9 +79,7 @@ static size_t arena_used(const edn_value_t* root) {
     return used;
 }
 
-static void measure(const char* name, const char* data, size_t size, int lookup) {
-    memset(&stats, 0, sizeof(stats));
-    edn_result_t r = edn_read(data, size);
+static void check_result(const char* name, edn_result_t r, int lookup) {
     if (r.error != EDN_OK) {
         fprintf(stderr, "%s: %s\n", name, r.error_message);
         exit(EXIT_FAILURE);
@@ -90,9 +88,29 @@ static void measure(const char* name, const char* data, size_t size, int lookup)
         fprintf(stderr, "%s: key missing\n", name);
         exit(EXIT_FAILURE);
     }
-    printf("%-24s %8zu %6zu %10zu %10zu %10zu %10zu %8.2f\n", name, size, stats.calls,
+}
+
+static void measure(const char* name, const char* data, size_t size, int lookup) {
+    edn_context_t* ctx = edn_context_create();
+    if (!ctx) {
+        exit(EXIT_FAILURE);
+    }
+    check_result(name, edn_context_read(ctx, data, size, NULL), lookup);
+    size_t before = stats.calls;
+    check_result(name, edn_context_read(ctx, data, size, NULL), lookup);
+    size_t warm_calls = stats.calls - before;
+    edn_context_destroy(ctx);
+    if (stats.live != 0) {
+        fprintf(stderr, "%s: %zu bytes still live after edn_context_destroy\n", name, stats.live);
+        exit(EXIT_FAILURE);
+    }
+
+    memset(&stats, 0, sizeof(stats));
+    edn_result_t r = edn_read(data, size);
+    check_result(name, r, lookup);
+    printf("%-24s %8zu %6zu %10zu %10zu %10zu %10zu %8.2f %10zu\n", name, size, stats.calls,
            stats.requested, stats.peak, stats.live, arena_used(r.value),
-           (double) stats.requested / size);
+           (double) stats.requested / size, warm_calls);
     edn_free(r.value);
     if (stats.live != 0) {
         fprintf(stderr, "%s: %zu bytes still live after edn_free\n", name, stats.live);
@@ -105,8 +123,8 @@ int main(void) {
                            "ints_1400.edn",    "keywords_10000.edn", "strings_1000.edn",
                            "nested_100000.edn"};
     printf("EDN reader allocations per document (bytes)\n");
-    printf("%-24s %8s %6s %10s %10s %10s %10s %8s\n", "Input", "Bytes", "Calls", "Requested",
-           "Peak", "Retained", "Arena used", "Req/B");
+    printf("%-24s %8s %6s %10s %10s %10s %10s %8s %10s\n", "Input", "Bytes", "Calls", "Requested",
+           "Peak", "Retained", "Arena used", "Req/B", "Warm calls");
     for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
         size_t size;
         char* data = bench_read_file(files[i], &size);

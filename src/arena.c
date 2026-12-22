@@ -1,6 +1,5 @@
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "edn_internal.h"
 
@@ -19,44 +18,93 @@ edn_arena_t* edn_arena_create(void) {
     arena->current = block;
     arena->first = block;
     arena->next_block_size = ARENA_MEDIUM_SIZE; /* Grow to medium on next allocation */
-    arena->total_allocated = ARENA_INITIAL_SIZE;
+    arena->retention_limit = 0;
 
     return arena;
 }
 
-void edn_arena_destroy(edn_arena_t* arena) {
-    if (!arena) {
-        return;
-    }
-
-    arena_block_t* block = arena->first->next;
+static void free_blocks(arena_block_t* block) {
     while (block) {
         arena_block_t* next = block->next;
         free(block);
         block = next;
     }
+}
 
-    free(arena);
+void edn_arena_destroy(edn_arena_t* arena) {
+    if (arena) {
+        free_blocks(arena->first->next);
+        free(arena);
+    }
+}
+
+edn_context_t* edn_context_create(void) {
+    edn_context_t* context = malloc(sizeof(*context));
+    if (!context) {
+        return NULL;
+    }
+    context->arena = edn_arena_create();
+    if (!context->arena) {
+        free(context);
+        return NULL;
+    }
+    context->reading = false;
+    context->arena->retention_limit = 1024 * 1024;
+    return context;
+}
+
+void edn_context_destroy(edn_context_t* context) {
+    if (context && !context->reading) {
+        edn_arena_destroy(context->arena);
+        free(context);
+    }
+}
+
+void edn_context_set_retention_limit(edn_context_t* context, size_t bytes) {
+    if (context) {
+        context->arena->retention_limit = bytes < ARENA_INITIAL_SIZE ? ARENA_INITIAL_SIZE : bytes;
+    }
+}
+
+void edn_context_reset(edn_context_t* context) {
+    if (!context || context->reading) {
+        return;
+    }
+    edn_arena_t* arena = context->arena;
+    arena->current = arena->first;
+    arena->first->used = 0;
+    arena->next_block_size = ARENA_MEDIUM_SIZE;
+    size_t remaining = arena->retention_limit - ARENA_INITIAL_SIZE;
+    arena_block_t* block = arena->first;
+    while (block->next && block->next->capacity <= remaining) {
+        block = block->next;
+        remaining -= block->capacity;
+        block->used = 0;
+    }
+    free_blocks(block->next);
+    block->next = NULL;
 }
 
 static void* edn_arena_alloc_slow(edn_arena_t* arena, size_t size) {
     arena_block_t* block = arena->current;
-
-    /* Use adaptive block size - either the next planned size or the requested size (whichever is larger) */
-    size_t block_size = (size > arena->next_block_size) ? size : arena->next_block_size;
-
-    arena_block_t* new_block = malloc(sizeof(arena_block_t) + block_size);
-    if (!new_block) {
-        return NULL;
+    /* After reset, every block past current is unused by this parse. */
+    while (block->next && block->next->capacity < size) {
+        arena_block_t* small = block->next;
+        block->next = small->next;
+        free(small);
     }
-
-    new_block->next = NULL;
-    new_block->used = 0;
-    new_block->capacity = block_size;
-
-    block->next = new_block;
-    arena->current = new_block;
-    block = new_block;
+    if (!block->next) {
+        size_t capacity = size > arena->next_block_size ? size : arena->next_block_size;
+        arena_block_t* next = malloc(sizeof(*next) + capacity);
+        if (!next) {
+            return NULL;
+        }
+        next->next = NULL;
+        next->capacity = capacity;
+        block->next = next;
+    }
+    block = block->next;
+    arena->current = block;
 
     /* Adaptive growth: double size up to LARGE limit */
     if (arena->next_block_size < ARENA_LARGE_SIZE) {
@@ -66,12 +114,8 @@ static void* edn_arena_alloc_slow(edn_arena_t* arena, size_t size) {
         }
     }
 
-    arena->total_allocated += block_size;
-
-    void* ptr = block->data + block->used;
-    block->used += size;
-
-    return ptr;
+    block->used = size;
+    return block->data;
 }
 
 void* edn_arena_alloc(edn_arena_t* arena, size_t size) {
@@ -93,7 +137,7 @@ void* edn_arena_alloc(edn_arena_t* arena, size_t size) {
 
     arena_block_t* block = arena->current;
 
-    if (block->used + size <= block->capacity) {
+    if (size <= block->capacity - block->used) {
         void* ptr = block->data + block->used;
         block->used += size;
         return ptr;

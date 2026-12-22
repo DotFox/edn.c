@@ -26,6 +26,15 @@ Synopsis
    bool edn_source_position(const edn_value_t *value,
                             size_t *start, size_t *end);
 
+   edn_context_t *edn_context_create(void);
+   void edn_context_destroy(edn_context_t *ctx);
+   void edn_context_reset(edn_context_t *ctx);
+   void edn_context_set_retention_limit(edn_context_t *ctx, size_t bytes);
+   edn_result_t edn_context_read(edn_context_t *ctx, const char *input,
+                                 size_t length, const edn_parse_options_t *options);
+   edn_result_t edn_context_read_document(edn_context_t *ctx, const char *input,
+                                          size_t length, const edn_parse_options_t *options);
+
 Description
 ===========
 
@@ -37,7 +46,7 @@ non-default settings; passing ``NULL`` for ``options`` is equivalent to
 ``input``
    The text to parse, encoded as UTF-8. The reader does not copy it, and
    values keep pointing into it: it must stay valid and unmodified until the
-   result is freed.
+   tree is freed or its context is reset or destroyed.
 
 ``length``
    Number of bytes to parse. If it is ``0`` the input must be NUL-terminated
@@ -130,15 +139,37 @@ that should differ from the defaults.
    each ``#_`` discard and each metadata form while its value is being read.
    Deeper input fails with ``EDN_ERROR_MAX_DEPTH_EXCEEDED``.
 
+Reusable contexts
+-----------------
+
+Use ``edn_context_create()`` to reuse memory across reads of independent
+documents. It returns ``NULL`` on allocation failure. Each context holds one
+tree at a time. Use separate contexts for concurrent or recursive reads.
+
+``edn_context_read()`` reads the first value, like ``edn_read_with_options()``.
+``edn_context_read_document()`` requires exactly one value and reports empty
+input as ``EDN_ERROR_UNEXPECTED_EOF`` even if ``eof_value`` is set. Both
+accept ``NULL`` for the default options.
+
+The context owns all parsed values and views. Each read resets the context
+before parsing, invalidating the previous tree even if the new read fails.
+Copy anything you need to keep. A supplied ``eof_value`` stays with its owner
+and must remain valid across the reset.
+
+``edn_context_reset()`` discards the tree and keeps up to 1 MiB of arena
+capacity by default. Change this budget with ``edn_context_set_retention_limit()``.
+The new limit applies at the next reset or read. The initial 16 KiB block
+is always retained. A single parse can grow beyond the budget.
+``edn_context_destroy()`` releases the context and all its blocks.
+
 edn_free()
 ----------
 
 Frees a value returned by the reader together with everything it contains.
 ``value`` may be ``NULL``.
 
-All values of one parse share one allocation, so freeing any of them
-releases the whole tree. Call ``edn_free()`` exactly once per successful
-parse, on ``result.value``, and never on a value obtained from an accessor.
+Call ``edn_free()`` once on the root of an independently owned tree. Never
+free a child, a borrowed context result or a returned EOF sentinel.
 
 edn_source_position()
 ---------------------
@@ -153,14 +184,19 @@ value.
 Return value
 ============
 
-``edn_read()`` and ``edn_read_with_options()`` return an ``edn_result_t`` as
-described above.
+All read functions return an ``edn_result_t`` as described above.
 
 ``edn_source_position()`` returns ``true``, or ``false`` if ``value`` is
 ``NULL``.
 
 Errors
 ======
+
+``EDN_ERROR_INVALID_ARGUMENT``
+   A context read was called with a ``NULL`` context.
+
+``EDN_ERROR_INVALID_STATE``
+   A custom reader tried to read recursively with the active context.
 
 ``EDN_ERROR_INVALID_SYNTAX``
    ``input`` is ``NULL``; an invalid symbol or keyword; a map with an odd
@@ -289,6 +325,37 @@ This prints:
    1
    [2 3]
    :four
+
+Read several documents with one context. Finish using each vector before
+the next call to ``edn_context_read_document()``. This program prints
+``2 items`` and ``3 items`` on separate lines.
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+
+   int main(void)
+   {
+       const char *docs[] = {"[1 2]", "[3 4 5]"};
+       edn_context_t *ctx = edn_context_create();
+       if (ctx == NULL)
+           return 1;
+
+       int status = 0;
+       for (size_t i = 0; i < sizeof(docs) / sizeof(docs[0]); i++) {
+           edn_result_t r = edn_context_read_document(ctx, docs[i], 0, NULL);
+           if (r.error != EDN_OK) {
+               fprintf(stderr, "%s\n", r.error_message);
+               status = 1;
+               continue;
+           }
+           printf("%zu items\n", edn_vector_count(r.value));
+       }
+
+       edn_context_destroy(ctx);
+       return status;
+   }
 
 See also
 ========
