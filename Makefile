@@ -153,6 +153,32 @@ shared: $(SHARED_LIB)
 	@echo "✓ Shared library build complete: $(SHARED_LIB)"
 	@echo "  Use this for FFI bindings (Java, Python, etc.)"
 
+.PHONY: amalgamation
+amalgamation: dist/edn.c dist/edn.h
+
+dist/edn.c: tools/amalgamate.awk LICENSE src/ryu/LICENSE $(SRCS) $(HEADERS) Makefile
+	@echo "  GEN     $@"
+	$(Q)mkdir -p dist
+	$(Q)awk -v version="$(VERSION)" -f tools/amalgamate.awk \
+		LICENSE src/ryu/LICENSE $(SRCS) > $@.tmp && mv $@.tmp $@
+
+dist/edn.h: include/edn.h
+	@echo "  COPY    $@"
+	$(Q)mkdir -p dist
+	$(Q)cp $< $@
+
+.PHONY: test-amalgamation
+test-amalgamation: amalgamation
+	$(Q)cmp include/edn.h dist/edn.h
+	$(Q)set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+		cp dist/edn.c dist/edn.h "$$dir/"; \
+		$(CC) $(CFLAGS) $(ARCH_FLAGS) -c "$$dir/edn.c" -o "$$dir/edn.o"; \
+		for src in $(TEST_SRCS); do \
+			$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) "$$src" "$$dir/edn.o" \
+				$(LDFLAGS) $(LDLIBS) -o "$$dir/test"; \
+			"$$dir/test"; \
+		done
+
 # Build static library
 $(LIB): $(OBJS)
 	@echo "  AR      $@"
@@ -322,6 +348,7 @@ clean:
 	$(Q)rm -rf *.dSYM test/*.dSYM bench/*.dSYM
 	$(Q)rm -rf profile_*.trace
 	$(Q)rm -f .build-flags
+	$(Q)rm -f dist/edn.c dist/edn.c.tmp dist/edn.h
 
 # Man pages
 # The sources are man/*.rst.
@@ -470,6 +497,8 @@ help:
 	@echo "Native builds:"
 	@echo "  make                  - Build static library ($(LIB))"
 	@echo "  make shared           - Build shared library ($(SHARED_LIB)) for FFI"
+	@echo "  make amalgamation     - Generate dist/edn.c and dist/edn.h"
+	@echo "  make test-amalgamation - Run all tests against the two-file distribution"
 	@echo "  make test             - Build and run all tests"
 	@echo "  make check            - Alias for 'make test'"
 	@echo "  make install          - Install lib, header, edn.pc, man pages (PREFIX=/usr/local, DESTDIR=)"

@@ -1,29 +1,11 @@
 #include <string.h>
 
 #include "edn_internal.h"
-
-/* Windows-specific intrinsics */
-#if defined(_MSC_VER)
-#include <intrin.h>
-
-/* MSVC doesn't have __builtin_ctz, provide wrapper for _BitScanForward */
-static inline int msvc_ctz(unsigned int mask) {
-    unsigned long index;
-    if (_BitScanForward(&index, mask)) {
-        return (int) index;
-    }
-    return 32; /* No bit set */
-}
-#define CTZ(x) msvc_ctz(x)
-#else
-#define CTZ(x) __builtin_ctz(x)
-#endif
+#include "simd_internal.h"
 
 /* SIMD whitespace skipping - platform-specific implementations */
 
 #if defined(__wasm__) && defined(__wasm_simd128__)
-
-#include <wasm_simd128.h>
 
 static inline const char* edn_simd_find_newline_wasm(const char* ptr, const char* end) {
     /* Process 16 bytes at a time with WASM SIMD128 */
@@ -93,25 +75,7 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
 }
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
-/* ARM64 NEON implementation */
-#include <arm_neon.h>
 
-/* Produce a 16-bit mask from a uint8x16_t, assuming lanes are 0x00 or 0xFF. */
-static inline uint16_t edn_neon_movemask_u8(uint8x16_t input) {
-    static const uint8x16_t bitmask = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-
-    uint8x16_t tmp = vandq_u8(input, bitmask);
-
-    uint8x8_t lo = vget_low_u8(tmp);
-    uint8x8_t hi = vget_high_u8(tmp);
-
-    uint16_t lo_mask = (uint16_t) vaddv_u8(lo);
-    uint16_t hi_mask = (uint16_t) vaddv_u8(hi);
-
-    return (uint16_t) (lo_mask | (hi_mask << 8));
-}
-
-/* SIMD function to find newline character in comment */
 static inline const char* edn_simd_find_newline_neon(const char* ptr, const char* end) {
     /* Process 16 bytes at a time with NEON */
     while (ptr + 16 <= end) {
@@ -199,14 +163,7 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
 }
 
 #elif defined(__x86_64__) || defined(_M_X64)
-/* x86_64 SSE2 implementation (SSE2 is part of the x86-64 baseline: no -m flags needed) */
-#if defined(_MSC_VER)
-#include <intrin.h> /* MSVC: includes all SSE/AVX intrinsics */
-#else
-#include <emmintrin.h> /* GCC/Clang: SSE2 only; do not use newer intrinsics here */
-#endif
 
-/* SIMD function to find newline character in comment */
 static inline const char* edn_simd_find_newline_sse(const char* ptr, const char* end) {
     /* Process 16 bytes at a time with SSE */
     while (ptr + 16 <= end) {

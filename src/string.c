@@ -51,34 +51,7 @@
 #include <string.h>
 
 #include "edn_internal.h"
-
-/* Platform-specific SIMD headers for text block parsing */
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-#if defined(__wasm__) && defined(__wasm_simd128__)
-#include <wasm_simd128.h>
-#elif defined(__aarch64__) || defined(_M_ARM64)
-#include <arm_neon.h>
-#elif defined(__x86_64__) || defined(_M_X64)
-#if defined(_MSC_VER)
-#include <intrin.h>
-#else
-#include <emmintrin.h>
-#endif
-#endif
-
-#if defined(_MSC_VER) && !defined(__clang__)
-static inline int msvc_ctz(unsigned int mask) {
-    unsigned long index;
-    if (_BitScanForward(&index, mask)) {
-        return (int) index;
-    }
-    return 32;
-}
-#define CTZ(x) msvc_ctz(x)
-#else
-#define CTZ(x) __builtin_ctz(x)
-#endif
-#endif /* EDN_ENABLE_EXPERIMENTAL_EXTENSION */
+#include "simd_internal.h"
 
 /**
  * Decode single escape sequence from string.
@@ -366,16 +339,6 @@ static inline const char* simd_scan_line_content(const char* ptr, const char* en
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
 
-static inline uint16_t neon_movemask_u8(uint8x16_t input) {
-    static const uint8x16_t bitmask = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-    uint8x16_t tmp = vandq_u8(input, bitmask);
-    uint8x8_t lo = vget_low_u8(tmp);
-    uint8x8_t hi = vget_high_u8(tmp);
-    uint16_t lo_mask = (uint16_t) vaddv_u8(lo);
-    uint16_t hi_mask = (uint16_t) vaddv_u8(hi);
-    return (uint16_t) (lo_mask | (hi_mask << 8));
-}
-
 static inline const char* simd_scan_line_content(const char* ptr, const char* end) {
     while (ptr + 16 <= end) {
         uint8x16_t chunk = vld1q_u8((const uint8_t*) ptr);
@@ -384,7 +347,7 @@ static inline const char* simd_scan_line_content(const char* ptr, const char* en
         uint8x16_t is_backslash = vceqq_u8(chunk, vdupq_n_u8('\\'));
 
         uint8x16_t specials = vorrq_u8(vorrq_u8(is_newline, is_quote), is_backslash);
-        uint16_t mask = neon_movemask_u8(specials);
+        uint16_t mask = edn_neon_movemask_u8(specials);
 
         if (mask != 0) {
             int offset = CTZ((unsigned int) mask);
@@ -456,7 +419,7 @@ static bool edn_parse_text_block_line(edn_parser_t* parser, text_block_line_t* l
         uint8x16_t is_space = vceqq_u8(chunk, vdupq_n_u8(' '));
         uint8x16_t is_tab = vceqq_u8(chunk, vdupq_n_u8('\t'));
         uint8x16_t is_ws = vorrq_u8(is_space, is_tab);
-        uint16_t mask = neon_movemask_u8(is_ws);
+        uint16_t mask = edn_neon_movemask_u8(is_ws);
 
         if (mask == 0xFFFF) {
             /* All 16 bytes are whitespace, continue scanning */

@@ -128,6 +128,9 @@ jobs:
     - name: Staged install, link consumer via pkg-config, uninstall
       run: sh test/install_check.sh ${{ matrix.flags }}
 
+    - name: Test the two-file distribution
+      run: make test-amalgamation ${{ matrix.flags }}
+
   benchmark-linux:
     name: Benchmark on Linux
     runs-on: ubuntu-latest

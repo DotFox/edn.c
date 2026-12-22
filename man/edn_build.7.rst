@@ -19,6 +19,33 @@ third-party runtime dependencies. Run the commands below from the root of
 a source checkout. See **edn**\ (3) for a first program and **edn**\ (5)
 for the syntax the reader accepts.
 
+Two-file distribution
+=====================
+
+To embed edn.c in a project without installing the library, run
+``make amalgamation`` with GNU Make and awk. Copy ``dist/edn.c`` and
+``dist/edn.h`` together. The C file includes the private headers, the
+Ryū conversion code and the license texts. The public header is a copy
+of ``include/edn.h``.
+
+Compile ``edn.c`` once as C11. Include only ``edn.h`` in application code.
+For example, save the quick start from **edn**\ (3) as ``hello.c`` next to
+the two files. On Linux and macOS, build and run it with
+
+.. code-block:: sh
+
+   cc -std=c11 -O2 -I. hello.c edn.c -lm -pthread -o hello
+   ./hello
+
+The same files work with either or both optional extensions. Define
+``EDN_ENABLE_CLOJURE_EXTENSION`` or ``EDN_ENABLE_EXPERIMENTAL_EXTENSION``
+when compiling both the application and ``edn.c``. The Make feature flags
+do not change the generated files.
+
+Run ``make test-amalgamation`` to compile the pair in a temporary directory
+and run the test suite against it. Use ``make test-amalgamation ALL=1``
+to check both extensions together.
+
 GNU Make
 ========
 
@@ -119,10 +146,6 @@ Use ``EDN_ENABLE_CLOJURE_EXTENSION`` and ``EDN_ENABLE_EXPERIMENTAL_EXTENSION``
 to select features. Set ``EDN_BUILD_SHARED=ON`` for a shared library.
 Embedded and shared builds default to the library alone. Some tests and
 benchmarks use private symbols and require a static build.
-
-To vendor the source without a build system, compile the C sources under
-``src/``, including ``src/ryu/d2s.c``, with ``include/`` and ``src/`` on the
-include path. Keep the same feature definitions for all translation units.
 
 Windows
 -------

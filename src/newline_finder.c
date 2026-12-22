@@ -2,23 +2,7 @@
 #include <string.h>
 
 #include "edn_internal.h"
-
-/* Windows-specific intrinsics */
-#if defined(_MSC_VER)
-#include <intrin.h>
-
-/* MSVC doesn't have __builtin_ctz, provide wrapper for _BitScanForward */
-static inline int msvc_ctz(unsigned int mask) {
-    unsigned long index;
-    if (_BitScanForward(&index, mask)) {
-        return (int) index;
-    }
-    return 32; /* No bit set */
-}
-#define CTZ(x) msvc_ctz(x)
-#else
-#define CTZ(x) __builtin_ctz(x)
-#endif
+#include "simd_internal.h"
 
 #define INITIAL_CAPACITY 64
 
@@ -57,8 +41,6 @@ static bool newline_positions_add(newline_positions_t* positions, size_t offset)
 }
 
 #if defined(__wasm__) && defined(__wasm_simd128__)
-
-#include <wasm_simd128.h>
 
 static bool newline_find_all_simd(newline_positions_t* positions, const char* data, size_t length) {
     const char* ptr = data;
@@ -100,22 +82,6 @@ static bool newline_find_all_simd(newline_positions_t* positions, const char* da
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
 
-#include <arm_neon.h>
-
-static inline uint16_t neon_movemask_u8(uint8x16_t input) {
-    static const uint8x16_t bitmask = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-
-    uint8x16_t tmp = vandq_u8(input, bitmask);
-
-    uint8x8_t lo = vget_low_u8(tmp);
-    uint8x8_t hi = vget_high_u8(tmp);
-
-    uint16_t lo_mask = (uint16_t) vaddv_u8(lo);
-    uint16_t hi_mask = (uint16_t) vaddv_u8(hi);
-
-    return (uint16_t) (lo_mask | (hi_mask << 8));
-}
-
 static bool newline_find_all_simd(newline_positions_t* positions, const char* data, size_t length) {
     const char* ptr = data;
     const char* end = data + length;
@@ -124,7 +90,7 @@ static bool newline_find_all_simd(newline_positions_t* positions, const char* da
         uint8x16_t chunk = vld1q_u8((const uint8_t*) ptr);
         uint8x16_t newline = vceqq_u8(chunk, vdupq_n_u8('\n'));
 
-        uint16_t mask = neon_movemask_u8(newline);
+        uint16_t mask = edn_neon_movemask_u8(newline);
 
         while (mask != 0) {
             int bit_pos = CTZ((unsigned int) mask);
@@ -155,12 +121,6 @@ static bool newline_find_all_simd(newline_positions_t* positions, const char* da
 }
 
 #elif defined(__x86_64__) || defined(_M_X64)
-
-#if defined(_MSC_VER)
-#include <intrin.h> /* MSVC: includes all SSE/AVX intrinsics */
-#else
-#include <emmintrin.h> /* GCC/Clang: SSE2 only (x86-64 baseline) */
-#endif
 
 static bool newline_find_all_simd(newline_positions_t* positions, const char* data, size_t length) {
     const char* ptr = data;

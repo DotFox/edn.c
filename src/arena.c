@@ -89,9 +89,9 @@ static void* edn_arena_alloc_slow(edn_arena_t* arena, size_t size) {
     arena_block_t* block = arena->current;
     /* After reset, every block past current is unused by this parse. */
     while (block->next && block->next->capacity < size) {
-        arena_block_t* small = block->next;
-        block->next = small->next;
-        free(small);
+        arena_block_t* unused = block->next;
+        block->next = unused->next;
+        free(unused);
     }
     if (!block->next) {
         size_t capacity = size > arena->next_block_size ? size : arena->next_block_size;
