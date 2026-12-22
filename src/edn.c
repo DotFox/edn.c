@@ -54,16 +54,8 @@ static edn_error_position_t edn_error_position(const char* input, size_t length,
 
 static void edn_set_unmatched_delimiter_error(edn_parser_t* parser) {
     char c = parser->current < parser->end ? *parser->current : '\0';
-    const char* msg;
-    if (c == ')') {
-        msg = "Unmatched closing delimiter ')'";
-    } else if (c == ']') {
-        msg = "Unmatched closing delimiter ']'";
-    } else {
-        msg = "Unmatched closing delimiter '}'";
-    }
-    edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER, msg, parser->current,
-                         parser->current + 1);
+    edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER, edn_unmatched_delimiter(c),
+                         parser->current, parser->current + 1);
 }
 
 static inline bool edn_seek_value(edn_parser_t* parser) {

@@ -35,7 +35,10 @@ typedef struct {
     stream_kind_t kind;
     edn_type_t type;
     edn_reader_action_t skip;
-    bool needs_value;
+    bool needs_value, namespaced;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    bool metadata;
+#endif
     edn_error_position_t start;
 } stream_frame_t;
 
@@ -50,7 +53,7 @@ struct edn_reader {
     char* token;
     size_t length, allocated;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    bool needs_map;
+    edn_error_position_t namespace_start;
 #endif
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
     unsigned quotes;
@@ -74,6 +77,15 @@ static bool stream_hidden(const edn_reader_t* r) {
 static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
     if (r->top == r->max_depth) {
         stream_error(r, EDN_ERROR_MAX_DEPTH_EXCEEDED, "Maximum nesting depth exceeded");
+        edn_error_position_t at = r->pos;
+        if (kind == FRAME_DISCARD)
+            at = r->start;
+        else if (kind == FRAME_PREFIX) {
+            at = r->start;
+            at.offset++;
+            at.column++;
+        }
+        r->result.error_start = r->result.error_end = at;
         return false;
     }
     if (r->top + 1 == r->capacity) {
@@ -139,8 +151,10 @@ static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t 
             continue;
         }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-        if (frame->kind == FRAME_META)
+        if (frame->kind == FRAME_META) {
             frame->kind = FRAME_PREFIX;
+            frame->metadata = true;
+        }
 #endif
         bool key = false;
         if (frame->type == EDN_TYPE_MAP) {
@@ -156,25 +170,84 @@ static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t 
 static void stream_open(edn_reader_t* r, edn_type_t type) {
     if (!stream_push(r, FRAME_COLLECTION, type))
         return;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    if (r->namespace_start.line) {
+        r->frames[r->top].start = r->namespace_start;
+        r->frames[r->top].namespaced = true;
+        r->namespace_start.line = 0;
+    }
+#endif
     if (!stream_hidden(r))
         stream_event(r, EDN_EVENT_BEGIN, type, NULL, false);
     r->collections++;
 }
 
+/* The tree reader attributes a missing operand inside a collection to
+ * the innermost open collection, even across intervening prefixes. */
+static void stream_missing(edn_reader_t* r, edn_error_position_t end) {
+    for (size_t i = r->top; i; i--) {
+        const stream_frame_t* f = &r->frames[i];
+        if (f->kind == FRAME_COLLECTION) {
+            stream_error(r, EDN_ERROR_UNTERMINATED_COLLECTION,
+                         edn_unterminated_collection(f->type, f->namespaced));
+            r->result.error_start = f->start;
+            r->result.error_end = end;
+            return;
+        }
+    }
+    if (r->state == STREAM_HASH) {
+        stream_error(r, EDN_ERROR_UNEXPECTED_EOF,
+                     "Unexpected end of input after '#' (expected tag)");
+    } else if (end.offset < r->pos.offset) {
+        stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Tagged literal missing value");
+        r->result.error_start = r->frames[r->top].start;
+        r->result.error_end = end;
+    } else {
+        stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Unexpected end of input");
+        r->result.error_start = end;
+    }
+}
+
 static void stream_close(edn_reader_t* r, char c) {
     stream_frame_t* frame = &r->frames[r->top];
+    if (frame->kind == FRAME_ROOT) {
+        stream_error(r, EDN_ERROR_UNMATCHED_DELIMITER, edn_unmatched_delimiter(c));
+        return;
+    }
     if (frame->kind == FRAME_DISCARD) {
         stream_error(r, EDN_ERROR_INVALID_DISCARD, "Discard macro missing value");
+        r->result.error_start = r->result.error_end = frame->start;
+        r->result.error_end.offset += 2;
+        r->result.error_end.column += 2;
+        return;
+    }
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    if (frame->kind == FRAME_META || frame->metadata) {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX,
+                     frame->metadata ? "Metadata must be followed by a value"
+                                     : "Expected metadata after '^'");
+        r->result.error_start = frame->start;
+        r->result.error_end = r->start;
+        return;
+    }
+#endif
+    if (frame->kind == FRAME_PREFIX) {
+        stream_missing(r, r->start);
+        return;
+    }
+    if (frame->needs_value) {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX,
+                     "Map has odd number of elements (key without value)");
+        r->result.error_start = frame->start;
+        r->result.error_end = r->start;
         return;
     }
     edn_type_t type = frame->type;
     char expected = type == EDN_TYPE_LIST ? ')' : type == EDN_TYPE_VECTOR ? ']' : '}';
-    if (frame->kind != FRAME_COLLECTION || c != expected) {
-        stream_error(r, EDN_ERROR_UNMATCHED_DELIMITER, "Unmatched closing delimiter");
-        return;
-    }
-    if (frame->needs_value) {
-        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Map key missing value");
+    if (c != expected) {
+        stream_error(r, EDN_ERROR_UNMATCHED_DELIMITER,
+                     edn_mismatched_delimiter(type, frame->namespaced));
+        r->result.error_start = frame->start;
         return;
     }
     r->collections--;
@@ -252,9 +325,10 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     } else if (state == STREAM_NAMESPACE) {
         if (value && (value->type != EDN_TYPE_KEYWORD || value->as.keyword.namespace)) {
-            stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Invalid map namespace");
+            stream_error(r, EDN_ERROR_INVALID_SYNTAX,
+                         "Namespaced map keyword cannot have a namespace");
         } else {
-            r->needs_map = true;
+            r->namespace_start = r->start;
             if (value)
                 stream_event(r, EDN_EVENT_NAMESPACE, value->type, value, false);
         }
@@ -290,8 +364,15 @@ static void stream_dispatch(edn_reader_t* r, unsigned char c) {
 #endif
     } else if (is_tag_start(c)) {
         r->state = STREAM_TAG;
+    } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',') {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX,
+                     "Tagged literal tag must immediately follow '#' (no whitespace allowed)");
+        r->result.error_end = r->start;
+        r->result.error_end.offset++;
+        r->result.error_end.column++;
     } else {
-        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Invalid dispatch after '#'");
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX,
+                     "Tag must be a symbol starting with an alphabetic character");
     }
 }
 
@@ -303,11 +384,12 @@ static void stream_start(edn_reader_t* r, unsigned char c) {
         return;
     }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    if (r->needs_map && c != '{') {
+    if (r->namespace_start.line && c != '{') {
         stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Namespaced map must be followed by '{'");
+        r->result.error_start = r->namespace_start;
+        r->result.error_end = r->start;
         return;
     }
-    r->needs_map = false;
 #endif
     switch (c) {
         case '(':
@@ -504,29 +586,32 @@ static void stream_eof(edn_reader_t* r) {
             stream_token(r, NULL, 0);
             break;
         case STREAM_CHARACTER:
-            stream_error(r, EDN_ERROR_INVALID_CHARACTER, "Incomplete character literal");
+            stream_error(r, EDN_ERROR_INVALID_CHARACTER,
+                         "Unexpected end of input in character literal");
             return;
         case STREAM_HASH:
-            stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Unexpected end of input after '#'");
+            stream_missing(r, r->pos);
             return;
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        case STREAM_BLOCK:
+            stream_error(r, EDN_ERROR_INVALID_STRING,
+                         "Unterminated text block (EOF during line parsing)");
+            r->result.error_start =
+                (edn_error_position_t) {r->pos.offset - (r->pos.column - 1), r->pos.line, 1};
+            return;
+#endif
         default:
             stream_error(r, EDN_ERROR_INVALID_STRING, "Unterminated string");
             return;
     }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    if (!r->result.error && r->needs_map)
-        stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Missing map after namespace");
-#endif
-    if (!r->result.error && r->top) {
-        stream_frame_t* frame = &r->frames[r->top];
-        r->start = frame->start;
-        if (frame->kind == FRAME_COLLECTION)
-            stream_error(r, EDN_ERROR_UNTERMINATED_COLLECTION, "Unterminated collection");
-        else if (frame->kind == FRAME_DISCARD)
-            stream_error(r, EDN_ERROR_INVALID_DISCARD, "Discard macro missing value");
-        else
-            stream_error(r, EDN_ERROR_UNEXPECTED_EOF, "Missing value after prefix");
+    if (!r->result.error && r->namespace_start.line) {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Namespaced map must be followed by '{'");
+        r->result.error_start = r->namespace_start;
     }
+#endif
+    if (!r->result.error && r->top)
+        stream_missing(r, r->pos);
 }
 
 edn_reader_t* edn_reader_create(edn_event_fn callback, void* context, size_t max_depth) {

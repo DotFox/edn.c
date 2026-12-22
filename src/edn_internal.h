@@ -634,6 +634,10 @@ bool edn_value_can_index(const edn_value_t* value, int depth);
 edn_collection_index_t* edn_build_index(edn_arena_t* arena, edn_value_t* const* keys, size_t count,
                                         bool* duplicate);
 
+const char* edn_unmatched_delimiter(char c);
+const char* edn_unterminated_collection(edn_type_t type, bool namespaced);
+const char* edn_mismatched_delimiter(edn_type_t type, bool namespaced);
+
 /* Collection parsers */
 edn_value_t* edn_read_list(edn_parser_t* parser);
 edn_value_t* edn_read_vector(edn_parser_t* parser);

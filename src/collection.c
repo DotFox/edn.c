@@ -117,7 +117,8 @@ edn_value_t* edn_read_list(edn_parser_t* parser) {
     if (parser->error != EDN_OK) {
         if (parser->error == EDN_ERROR_UNEXPECTED_EOF) {
             edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                                 "Unterminated list (missing ')')", value_start, parser->current);
+                                 edn_unterminated_collection(EDN_TYPE_LIST, false), value_start,
+                                 parser->current);
         }
         edn_leave_depth(parser);
         return NULL;
@@ -126,14 +127,15 @@ edn_value_t* edn_read_list(edn_parser_t* parser) {
     if (parser->current >= parser->end) {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                             "Unterminated list (missing ')')", value_start, parser->current);
+                             edn_unterminated_collection(EDN_TYPE_LIST, false), value_start,
+                             parser->current);
         return NULL;
     }
 
     if (*parser->current != ')') {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER,
-                             "Mismatched closing delimiter in list", value_start,
+                             edn_mismatched_delimiter(EDN_TYPE_LIST, false), value_start,
                              parser->current + 1);
         return NULL;
     }
@@ -174,7 +176,8 @@ edn_value_t* edn_read_vector(edn_parser_t* parser) {
     if (parser->error != EDN_OK) {
         if (parser->error == EDN_ERROR_UNEXPECTED_EOF) {
             edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                                 "Unterminated vector (missing ']')", value_start, parser->current);
+                                 edn_unterminated_collection(EDN_TYPE_VECTOR, false), value_start,
+                                 parser->current);
         }
         edn_leave_depth(parser);
         return NULL;
@@ -183,14 +186,15 @@ edn_value_t* edn_read_vector(edn_parser_t* parser) {
     if (parser->current >= parser->end) {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                             "Unterminated vector (missing ']')", value_start, parser->current);
+                             edn_unterminated_collection(EDN_TYPE_VECTOR, false), value_start,
+                             parser->current);
         return NULL;
     }
 
     if (*parser->current != ']') {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER,
-                             "Mismatched closing delimiter in vector", value_start,
+                             edn_mismatched_delimiter(EDN_TYPE_VECTOR, false), value_start,
                              parser->current + 1);
         return NULL;
     }
@@ -230,7 +234,8 @@ edn_value_t* edn_read_set(edn_parser_t* parser) {
     if (parser->error != EDN_OK) {
         if (parser->error == EDN_ERROR_UNEXPECTED_EOF) {
             edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                                 "Unterminated set (missing '}')", value_start, parser->current);
+                                 edn_unterminated_collection(EDN_TYPE_SET, false), value_start,
+                                 parser->current);
         }
         edn_leave_depth(parser);
         return NULL;
@@ -239,14 +244,15 @@ edn_value_t* edn_read_set(edn_parser_t* parser) {
     if (parser->current >= parser->end) {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                             "Unterminated set (missing '}')", value_start, parser->current);
+                             edn_unterminated_collection(EDN_TYPE_SET, false), value_start,
+                             parser->current);
         return NULL;
     }
 
     if (*parser->current != '}') {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER,
-                             "Mismatched closing delimiter in set", value_start,
+                             edn_mismatched_delimiter(EDN_TYPE_SET, false), value_start,
                              parser->current + 1);
         return NULL;
     }
@@ -277,9 +283,7 @@ static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* valu
             if (parser->error != EDN_OK) {
                 if (parser->error == EDN_ERROR_UNEXPECTED_EOF) {
                     edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                                         ns_name != NULL
-                                             ? "Unterminated namespaced map (missing '}')"
-                                             : "Unterminated map (missing '}')",
+                                         edn_unterminated_collection(EDN_TYPE_MAP, ns_name != NULL),
                                          value_start, parser->current);
                 }
                 edn_leave_depth(parser);
@@ -297,8 +301,7 @@ static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* valu
                                      value_start, parser->current);
             } else if (parser->error == EDN_ERROR_UNEXPECTED_EOF) {
                 edn_parser_set_error(parser, EDN_ERROR_UNTERMINATED_COLLECTION,
-                                     ns_name != NULL ? "Unterminated namespaced map (missing '}')"
-                                                     : "Unterminated map (missing '}')",
+                                     edn_unterminated_collection(EDN_TYPE_MAP, ns_name != NULL),
                                      value_start, parser->current);
             }
             return NULL;
@@ -393,8 +396,7 @@ static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* valu
     if (parser->current >= parser->end) {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNEXPECTED_EOF,
-                             ns_name != NULL ? "Unterminated namespaced map (missing '}')"
-                                             : "Unterminated map (missing '}')",
+                             edn_unterminated_collection(EDN_TYPE_MAP, ns_name != NULL),
                              value_start, parser->current);
         return NULL;
     }
@@ -402,9 +404,8 @@ static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* valu
     if (*parser->current != '}') {
         edn_leave_depth(parser);
         edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER,
-                             ns_name != NULL ? "Mismatched closing delimiter in namespaced map"
-                                             : "Mismatched closing delimiter in map",
-                             value_start, parser->current + 1);
+                             edn_mismatched_delimiter(EDN_TYPE_MAP, ns_name != NULL), value_start,
+                             parser->current + 1);
         return NULL;
     }
 

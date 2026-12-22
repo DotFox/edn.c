@@ -168,6 +168,37 @@ static edn_result_t read_bytes(const char* input, edn_reader_action_t action) {
     return result;
 }
 
+static void compare_error(const char* input) {
+    edn_result_t expected = edn_read_document(input, 0);
+    assert(expected.error != EDN_OK);
+    edn_result_t got = read_bytes(input, EDN_READER_CONTINUE);
+    assert(got.error == expected.error);
+    assert_str_eq(got.error_message, expected.error_message);
+    assert_uint_eq(got.error_start.offset, expected.error_start.offset);
+    assert_uint_eq(got.error_end.offset, expected.error_end.offset);
+    check_position(input, got.error_start);
+    check_position(input, got.error_end);
+}
+
+TEST(structural_errors) {
+    const char* cases[] = {
+        "]",           "  )",      "}",     "(]",     "[1\n 2)",  " { :x 42 ]",
+        "#{)",         " [(",      "( [1",  "{:x",    "#{1",      "{:x}",
+        "{:x #_2 ]",   "[#_ \n]",  "#_",    "#tag",   "#tag ]",   "[#tag]",
+        "[1 #_",       "#",        "(#",    "# x",    "#1",       "[1\n \"x\\q\"]",
+        "[1\n 12abc]", "\\",
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        "#:ns{:x 1]",  "#:ns {:x", "#:ns ", "#:ns [", "#:a/b {}", "[^]",
+        "[^:a ]",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        compare_error(cases[i]);
+        if (current_test_failed)
+            return;
+    }
+}
+
 TEST(errors) {
     assert(!edn_reader_create(NULL, NULL, 0));
     assert(edn_reader_feed(NULL, NULL, 0).error == EDN_ERROR_INVALID_ARGUMENT);
@@ -182,14 +213,6 @@ TEST(errors) {
     assert(read_bytes("1 \"abc\\", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_STRING);
     assert(read_bytes("1 (", EDN_READER_SKIP_NEXT).error == EDN_ERROR_UNTERMINATED_COLLECTION);
     assert(read_bytes("1 \\", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_CHARACTER);
-    const char* input = "[1\n \"x\\q\"]";
-    edn_result_t result = read_bytes(input, EDN_READER_CONTINUE);
-    edn_result_t expected = edn_read_document(input, 0);
-    assert(result.error == EDN_ERROR_INVALID_STRING && result.error_message);
-    assert_uint_eq(result.error_start.offset, expected.error_start.offset);
-    assert_uint_eq(result.error_end.offset, expected.error_end.offset);
-    check_position(input, result.error_start);
-    check_position(input, result.error_end);
 }
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
@@ -203,6 +226,10 @@ TEST(clojure) {
 
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
 TEST(text_block) {
+    compare_error("\"\"\"\n");
+    compare_error("\"\"\"\nhello\n");
+    compare_error("\"\"\"\nhello");
+
     check_splits("\"\"\"\nx\\\"\"\"y\"\"\" 2", 0, 0, "0\"\"\"\nx\\\"\"\"y\"\"\" 02");
     check_splits("[\"\"\"\n ] }\"\"\" 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");
 }
@@ -213,6 +240,7 @@ int main(void) {
     RUN_TEST(boundaries);
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
+    RUN_TEST(structural_errors);
     RUN_TEST(errors);
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     RUN_TEST(clojure);

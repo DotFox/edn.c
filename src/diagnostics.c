@@ -2,6 +2,42 @@
 
 #include "edn_internal.h"
 
+const char* edn_unmatched_delimiter(char c) {
+    if (c == ')')
+        return "Unmatched closing delimiter ')'";
+    if (c == ']')
+        return "Unmatched closing delimiter ']'";
+    return "Unmatched closing delimiter '}'";
+}
+
+const char* edn_unterminated_collection(edn_type_t type, bool namespaced) {
+    switch (type) {
+        case EDN_TYPE_LIST:
+            return "Unterminated list (missing ')')";
+        case EDN_TYPE_VECTOR:
+            return "Unterminated vector (missing ']')";
+        case EDN_TYPE_SET:
+            return "Unterminated set (missing '}')";
+        default:
+            return namespaced ? "Unterminated namespaced map (missing '}')"
+                              : "Unterminated map (missing '}')";
+    }
+}
+
+const char* edn_mismatched_delimiter(edn_type_t type, bool namespaced) {
+    switch (type) {
+        case EDN_TYPE_LIST:
+            return "Mismatched closing delimiter in list";
+        case EDN_TYPE_VECTOR:
+            return "Mismatched closing delimiter in vector";
+        case EDN_TYPE_SET:
+            return "Mismatched closing delimiter in set";
+        default:
+            return namespaced ? "Mismatched closing delimiter in namespaced map"
+                              : "Mismatched closing delimiter in map";
+    }
+}
+
 enum { EXCERPT_BYTES = 120 };
 
 /* Keep source coordinates in bytes, but place the caret in display columns. */

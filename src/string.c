@@ -538,7 +538,7 @@ edn_value_t* edn_parse_text_block(edn_parser_t* parser) {
     size_t line_count = 0;
     size_t lwp = 0; /* Minimum indentation: Longest common Whitespace Prefix */
 
-    while (parser->current < parser->end) {
+    while (true) {
         /* Hard cap on line count: prevents heap exhaustion from attacker input
          * that supplies a multi-megabyte text block of empty lines. */
         if (line_count >= EDN_TEXT_BLOCK_MAX_LINES) {
