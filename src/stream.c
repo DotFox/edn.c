@@ -62,7 +62,7 @@ struct edn_reader {
     unsigned quotes;
     bool escaped;
 #endif
-    bool busy, done, report_skips;
+    bool busy, done, report_skips, has_escapes;
     edn_result_t result;
 };
 
@@ -362,9 +362,19 @@ static edn_value_t* stream_scalar(edn_reader_t* r, const char* data, size_t n) {
         start.column++;
     }
     edn_parser_t parser = edn_parser_init(data, n, r->scalars->arena, NULL);
-    char_dispatch_type_t kind = edn_char_type((unsigned char) data[0]);
-    edn_value_t* value =
-        kind == CHAR_TYPE_STRING ? edn_read_string(&parser) : edn_read_atom(&parser, kind);
+    edn_value_t* value;
+    switch (r->state) {
+        case STREAM_STRING:
+            value = edn_finish_string(&parser, parser.end - 1, r->has_escapes);
+            break;
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        case STREAM_BLOCK:
+            value = edn_parse_text_block(&parser);
+            break;
+#endif
+        default:
+            value = edn_read_atom(&parser, edn_char_type((unsigned char) data[0]));
+    }
     if (parser.error) {
         r->result.error = parser.error;
         r->result.error_message = parser.error_message;
@@ -382,7 +392,6 @@ static edn_value_t* stream_scalar(edn_reader_t* r, const char* data, size_t n) {
 
 static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     stream_state_t state = r->state;
-    r->state = STREAM_IDLE;
     edn_value_t* value = NULL;
     stream_mode_t mode = stream_mode(r);
     if (mode != STREAM_SKIP) {
@@ -400,6 +409,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
         if (!value)
             return;
     }
+    r->state = STREAM_IDLE;
     if (state == STREAM_TAG) {
         if (value && value->type != EDN_TYPE_SYMBOL) {
             stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Tagged literal must be a symbol");
@@ -500,6 +510,7 @@ static void stream_start(edn_reader_t* r, unsigned char c) {
             r->state = STREAM_CHARACTER;
             break;
         case CHAR_TYPE_STRING:
+            r->has_escapes = false;
             r->state = STREAM_STRING;
             break;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
@@ -525,14 +536,16 @@ static inline const char* stream_scan_limit(const edn_reader_t* r, const char* p
 static const char* stream_string(edn_reader_t* r, const char* p, const char* end,
                                  const char* segment) {
     const char* scan_end = stream_scan_limit(r, p, end);
-    const char* quote = edn_simd_find_quote(p, scan_end, NULL);
+    bool escapes;
+    const char* quote = edn_simd_find_quote(p, scan_end, &escapes);
+    r->has_escapes |= escapes;
     const char* limit = quote ? quote + 1 : scan_end;
     edn_advance_position(&r->pos, p, limit);
     if (quote) {
         stream_token(r, segment, (size_t) (limit - segment));
     } else if (scan_end != end) {
         stream_size_error(r, segment);
-    } else {
+    } else if (escapes) {
         /* The next chunk starts with an escaped byte after an odd run of backslashes. */
         const char* tail = end;
         while (tail > p && tail[-1] == '\\')
@@ -552,6 +565,7 @@ static void stream_empty_string(edn_reader_t* r) {
         r->pos.column--;
     }
     r->length = 0;
+    r->state = STREAM_STRING;
     stream_token(r, "\"\"", 2);
     if (third && !r->result.error) {
         r->start = r->pos;

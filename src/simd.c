@@ -268,232 +268,52 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
 
 #endif
 
-#if defined(__wasm__) && defined(__wasm_simd128__)
-
+/* Report escapes even when the closing quote is in a later chunk. */
 const char* edn_simd_find_quote(const char* ptr, const char* end, bool* out_has_backslash) {
     bool has_backslash = false;
-
-    while (ptr + 16 <= end) {
+#if (defined(__wasm__) && defined(__wasm_simd128__)) || defined(__aarch64__) || \
+    defined(_M_ARM64) || defined(__x86_64__) || defined(_M_X64)
+    while (end - ptr >= 16) {
+#if defined(__wasm__) && defined(__wasm_simd128__)
         v128_t chunk = wasm_v128_load((const v128_t*) ptr);
         v128_t quote_v = wasm_i8x16_eq(chunk, wasm_i8x16_splat('"'));
         v128_t bs_v = wasm_i8x16_eq(chunk, wasm_i8x16_splat('\\'));
-        v128_t specials = wasm_v128_or(quote_v, bs_v);
-
-        int special_mask = wasm_i8x16_bitmask(specials);
-
-        if (special_mask == 0) {
-            ptr += 16;
-            continue;
-        }
-
-        int idx = CTZ((unsigned int) special_mask);
-        char c = ptr[idx];
-
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + idx + 1 >= end) {
-                /* trailing backslash without following char */
-                return NULL;
-            }
-            ptr += idx + 2;
-            continue;
-        }
-
-        if (out_has_backslash) {
-            /* The closing quote is the first special byte in this block, so any
-             * '\\' bits in bs_mask are necessarily *after* the quote (outside the
-             * string). Escapes that belong to the string were already accumulated
-             * via the c == '\\' branch in earlier iterations. */
-            *out_has_backslash = has_backslash;
-        }
-        return ptr + idx;
-    }
-
-    while (ptr < end) {
-        char c = *ptr;
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + 1 >= end) {
-                return NULL;
-            }
-            ptr += 2;
-        } else if (c == '"') {
-            if (out_has_backslash) {
-                *out_has_backslash = has_backslash;
-            }
-            return ptr;
-        } else {
-            ++ptr;
-        }
-    }
-
-    return NULL;
-}
-
+        unsigned mask = wasm_i8x16_bitmask(wasm_v128_or(quote_v, bs_v));
 #elif defined(__aarch64__) || defined(_M_ARM64)
-
-const char* edn_simd_find_quote(const char* ptr, const char* end, bool* out_has_backslash) {
-    bool has_backslash = false;
-
-    while (ptr + 16 <= end) {
         uint8x16_t chunk = vld1q_u8((const uint8_t*) ptr);
         uint8x16_t quote_v = vceqq_u8(chunk, vdupq_n_u8('"'));
         uint8x16_t bs_v = vceqq_u8(chunk, vdupq_n_u8('\\'));
-        uint8x16_t specials = vorrq_u8(quote_v, bs_v);
-
-        uint16_t special_mask = edn_neon_movemask_u8(specials);
-
-        if (special_mask == 0u) {
-            /* No '"' or '\\' in this block */
-            ptr += 16;
-            continue;
-        }
-
-        /* Something interesting in this block */
-        int idx = CTZ((unsigned int) special_mask); /* 0..15 */
-        char c = ptr[idx];
-
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + idx + 1 >= end) {
-                /* trailing backslash without following char */
-                return NULL;
-            }
-            ptr += idx + 2;
-            continue;
-        }
-
-        /* Must be a '"' (we don't have any other specials) */
-        if (out_has_backslash) {
-            /* The closing quote is the first special byte in this block, so any
-             * '\\' bits in bs_mask are necessarily *after* the quote (outside the
-             * string). Escapes that belong to the string were already accumulated
-             * via the c == '\\' branch in earlier iterations. */
-            *out_has_backslash = has_backslash;
-        }
-        return ptr + idx;
-    }
-
-    /* Scalar tail for remaining bytes (<16) */
-    while (ptr < end) {
-        char c = *ptr;
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + 1 >= end) {
-                return NULL; /* trailing backslash */
-            }
-            ptr += 2;
-        } else if (c == '"') {
-            if (out_has_backslash) {
-                *out_has_backslash = has_backslash;
-            }
-            return ptr;
-        } else {
-            ++ptr;
-        }
-    }
-
-    return NULL; /* Not found */
-}
-
-#elif defined(__x86_64__) || defined(_M_X64)
-
-const char* edn_simd_find_quote(const char* ptr, const char* end, bool* out_has_backslash) {
-    bool has_backslash = false;
-
-    while (ptr + 16 <= end) {
+        unsigned mask = edn_neon_movemask_u8(vorrq_u8(quote_v, bs_v));
+#else
         __m128i chunk = _mm_loadu_si128((const __m128i*) ptr);
         __m128i quote_v = _mm_cmpeq_epi8(chunk, _mm_set1_epi8('"'));
         __m128i bs_v = _mm_cmpeq_epi8(chunk, _mm_set1_epi8('\\'));
-
-        int quote_mask = _mm_movemask_epi8(quote_v);
-        int bs_mask = _mm_movemask_epi8(bs_v);
-        int special_mask = quote_mask | bs_mask;
-
-        if (special_mask == 0) {
-            /* No '"' or '\\' in this block */
+        unsigned mask = (unsigned) _mm_movemask_epi8(_mm_or_si128(quote_v, bs_v));
+#endif
+        if (!mask) {
             ptr += 16;
             continue;
         }
-
-        /* Something interesting in this block */
-        int idx = CTZ((unsigned int) special_mask); /* 0..15 */
-        char c = ptr[idx];
-
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + idx + 1 >= end) {
-                /* trailing backslash without following char */
-                return NULL;
-            }
-            ptr += idx + 2;
-            continue;
-        }
-
-        /* Must be a '"' (we don't have any other specials) */
-        if (out_has_backslash) {
-            /* The closing quote is the first special byte in this block, so any
-             * '\\' bits in bs_mask are necessarily *after* the quote (outside the
-             * string). Escapes that belong to the string were already accumulated
-             * via the c == '\\' branch in earlier iterations. */
-            *out_has_backslash = has_backslash;
-        }
-        return ptr + idx;
+        ptr += CTZ(mask);
+        if (*ptr == '"')
+            break;
+        has_backslash = true;
+        ptr += end - ptr == 1 ? 1 : 2;
     }
-
-    /* Scalar tail for remaining bytes (<16) */
-    while (ptr < end) {
-        char c = *ptr;
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + 1 >= end) {
-                return NULL; /* trailing backslash */
-            }
-            ptr += 2;
-        } else if (c == '"') {
-            if (out_has_backslash) {
-                *out_has_backslash = has_backslash;
-            }
-            return ptr;
-        } else {
-            ++ptr;
-        }
-    }
-
-    return NULL;
-}
-
-#else
-/* Scalar fallback: scan for closing quote and track whether any '\' appeared.
-   ptr points to first char after initial '"'. */
-
-const char* edn_simd_find_quote(const char* ptr, const char* end, bool* out_has_backslash) {
-    bool has_backslash = false;
-
-    while (ptr < end) {
-        char c = *ptr;
-        if (c == '\\') {
-            has_backslash = true;
-            if (ptr + 1 >= end) {
-                /* trailing backslash with no following char -> invalid string */
-                return NULL;
-            }
-            ptr += 2; /* skip escaped character */
-        } else if (c == '"') {
-            if (out_has_backslash) {
-                *out_has_backslash = has_backslash;
-            }
-            return ptr;
-        } else {
-            ptr++;
-        }
-    }
-
-    /* Unterminated string */
-    return NULL;
-}
-
 #endif
+    while (ptr < end && *ptr != '"') {
+        if (*ptr == '\\') {
+            has_backslash = true;
+            ptr++;
+            if (ptr == end)
+                break;
+        }
+        ptr++;
+    }
+    if (out_has_backslash)
+        *out_has_backslash = has_backslash;
+    return ptr == end ? NULL : ptr;
+}
 
 /* SIMD digit scanning for number parsing */
 #if defined(__wasm__) && defined(__wasm_simd128__)

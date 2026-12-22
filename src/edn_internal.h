@@ -678,6 +678,7 @@ char* edn_decode_string(edn_arena_t* arena, const char* data, size_t length);
 char* edn_decode_string_with_length(edn_arena_t* arena, const char* data, size_t length,
                                     size_t* decoded_length);
 edn_value_t* edn_read_string(edn_parser_t* parser);
+edn_value_t* edn_finish_string(edn_parser_t* parser, const char* closing_quote, bool has_escapes);
 
 /* Number parsing functions */
 typedef enum {

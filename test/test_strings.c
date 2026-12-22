@@ -35,6 +35,16 @@ TEST(simd_find_quote_not_found) {
     assert(result == NULL);
 }
 
+TEST(simd_find_quote_split_escape) {
+    const char* cases[] = {"abc\\", "123456789012345\\", "ab\\n1234567890123456"};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const char* input = cases[i];
+        bool has_escape = false;
+        assert(!edn_simd_find_quote(input, input + strlen(input), &has_escape));
+        assert(has_escape);
+    }
+}
+
 TEST(simd_find_quote_backslash_after_quote) {
     /* body of "abc", followed by , "d\ne"] and padding -> >= 16 bytes */
     const char* input = "abc\",\"d\\ne\"]xxxxx";
@@ -446,6 +456,7 @@ int main(void) {
     run_test_simd_find_quote_simple();
     run_test_simd_find_quote_with_escape();
     run_test_simd_find_quote_not_found();
+    run_test_simd_find_quote_split_escape();
     run_test_simd_find_quote_backslash_after_quote();
     run_test_simd_find_quote_simd_block_escape();
 

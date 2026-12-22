@@ -255,6 +255,7 @@ static void compare_vector(const char* input) {
 TEST(scalar_parity) {
     compare_vector("[nil true false :x y/z #_#tag [1] 0 -12 +4.5e-2 12N 3M ##Inf ##-Inf ##NaN]");
     compare_vector("[\\] \\; \\newline \\u03bb \"a\\\"b\" \"\" \"abc\nxyz\" ; tail\n]");
+    compare_vector("[\"123456789012345\\nabcdefghijklmnopqrstuvwxyz\" \"plain\"]");
     compare_vector("[+, - \\x :ns/keyword \"x\\\\\" 1234]");
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     compare_vector("[2/3 16rff 0x11 \\o123 \"\\u03bb\"]");
@@ -276,6 +277,7 @@ TEST(scalar_error_ranges) {
     compare_error("[\\u1\n 0]");
     compare_error("[\\u12Z3 0]");
     compare_error("#\vtag 1");
+    compare_error("[\"a\n\\q1234567890123456789\"]");
     compare_error("[##wrong 0]");
     compare_error("[#_##wrong\n 1]");
 }

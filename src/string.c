@@ -251,15 +251,13 @@ edn_value_t* edn_read_string(edn_parser_t* parser) {
 
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
     /* Check for text block pattern: """\n */
-    if (parser->current + 3 < parser->end && parser->current[0] == '"' &&
+    if (parser->end - parser->current >= 4 && parser->current[0] == '"' &&
         parser->current[1] == '"' && parser->current[2] == '"' && parser->current[3] == '\n') {
         return edn_parse_text_block(parser);
     }
 #endif
 
     const char* ptr = parser->current + 1;
-    const char* start = ptr;
-
     bool has_escapes = false;
     const char* closing_quote = edn_simd_find_quote(ptr, parser->end, &has_escapes);
 
@@ -269,6 +267,12 @@ edn_value_t* edn_read_string(edn_parser_t* parser) {
         return NULL;
     }
 
+    return edn_finish_string(parser, closing_quote, has_escapes);
+}
+
+edn_value_t* edn_finish_string(edn_parser_t* parser, const char* closing_quote, bool has_escapes) {
+    const char* value_start = parser->current;
+    const char* start = value_start + 1;
     const char* invalid_escape = has_escapes ? find_invalid_escape(start, closing_quote) : NULL;
     if (invalid_escape) {
         edn_parser_set_error(parser, EDN_ERROR_INVALID_STRING, "Invalid escape sequence in string",
