@@ -27,7 +27,7 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "edn_vector_get" "3" "2026-12-15" "edn.c 1.12.0" "EDN.C Manual"
+.TH "edn_vector_get" "3" "2026-12-22" "edn.c 1.12.0" "EDN.C Manual"
 .nr HY 0
 .nh
 .SH Name
@@ -65,6 +65,20 @@ edn_value_t *edn_map_get_namespaced_keyword(const edn_value_t *map,
                                             const char *name);
 edn_value_t *edn_map_get_string_key(const edn_value_t *map,
                                     const char *key);
+
+bool edn_get_int(const edn_value_t *map, const char *keyword,
+                 int64_t *out);
+bool edn_get_bool(const edn_value_t *map, const char *keyword,
+                  bool *out);
+bool edn_get_double(const edn_value_t *map, const char *keyword,
+                    double *out);
+
+int64_t edn_get_int_or(const edn_value_t *map, const char *keyword,
+                       int64_t fallback);
+bool edn_get_bool_or(const edn_value_t *map, const char *keyword,
+                     bool fallback);
+double edn_get_double_or(const edn_value_t *map, const char *keyword,
+                         double fallback);
 .EE
 .UNINDENT
 .UNINDENT
@@ -74,8 +88,9 @@ Each function works on one collection type only. Called with a value of
 another type, for example \fBedn_vector_count()\fP with a list, it behaves as
 if the collection were empty.
 .sp
-The returned values belong to the tree of the collection. They stay valid
-until the tree is freed and must not be passed to \fBedn_free()\fP\&.
+Returned \fBedn_value_t\fP pointers belong to the collection\(aqs tree. They
+remain valid for the lifetime of the tree and must not be passed to
+\fBedn_free()\fP\&.
 .SS Counting and indexing
 .sp
 \fBedn_list_count()\fP, \fBedn_vector_count()\fP, \fBedn_set_count()\fP and
@@ -118,6 +133,22 @@ sets reuse the hash index built during duplicate detection when possible.
 Lookups use a linear scan if the keys or set elements contain external
 values or if the index cannot be allocated. \fBedn_map_get_string_key()\fP
 always uses a linear scan.
+.SS Typed keyword lookups
+.sp
+Use \fBedn_get_int()\fP, \fBedn_get_bool()\fP or \fBedn_get_double()\fP to look
+up a keyword and check its value in one call. Pass the name without the
+leading colon. As with \fBedn_map_get_keyword()\fP, \fB\(dqport\(dq\fP finds \fB:port\fP
+and skips both the string key \fB\(dqport\(dq\fP and the namespaced keyword
+\fB:server/port\fP\&.
+.sp
+The functions accept only \fBEDN_TYPE_INT\fP, \fBEDN_TYPE_BOOL\fP and
+\fBEDN_TYPE_FLOAT\fP, respectively. For example, \fBedn_get_double()\fP accepts
+\fB2.0\fP and rejects \fB2\fP\&. To convert other numeric types, pass the result
+of \fBedn_map_get_keyword()\fP to \fBedn_number_as_double()\fP\&.
+.sp
+Use the checked forms for required fields. The \fB_or\fP forms are useful
+when a missing field and a field of the wrong type should both select
+the same default.
 .SS Equality
 .sp
 Lookups, and the reader when it checks sets and maps for duplicates, compare
@@ -161,20 +192,64 @@ Values nested more than 100 levels deep are never considered equal.
 The count functions return the number of elements, or 0 if \fBvalue\fP is
 \fBNULL\fP or of another type.
 .sp
-The functions that return a value return \fBNULL\fP if there is no such
-element: \fBindex\fP is out of range, no key matches, an argument is
-\fBNULL\fP, or the collection is of another type.
+Functions returning \fBedn_value_t *\fP return \fBNULL\fP if \fBindex\fP is out of
+range, no key matches, an argument is \fBNULL\fP or the collection is of
+another type.
 .sp
 \fBedn_set_contains()\fP and \fBedn_map_contains_key()\fP return \fBtrue\fP if a
 matching element or key exists, and \fBfalse\fP otherwise.
+.sp
+The checked typed lookups write to \fB*out\fP and return \fBtrue\fP on success.
+They return \fBfalse\fP without changing the output if an argument is
+\fBNULL\fP, the collection is not a map, the key is absent or the value
+is \fBnil\fP or has the wrong type.
+.sp
+\fBedn_get_int_or()\fP, \fBedn_get_bool_or()\fP and \fBedn_get_double_or()\fP
+return the stored scalar on success and \fBfallback\fP on failure.
+Stored values of \fBfalse\fP, \fB0\fP and \fB0.0\fP are preserved.
 .SH Notes
 .sp
-A \fBNULL\fP return from a lookup means that the key is absent. A key that is
-present with the value \fBnil\fP yields a non\-\fBNULL\fP value of type
+For a valid map and key, \fBedn_map_lookup()\fP returns \fBNULL\fP if the key
+is absent. A key with the value \fBnil\fP yields a non\-\fBNULL\fP value of type
 \fBEDN_TYPE_NIL\fP\&. Because \fBedn_type()\fP returns \fBEDN_TYPE_NIL\fP for a
 \fBNULL\fP pointer as well, compare the pointer with \fBNULL\fP to tell the two
 cases apart.
 .SH Examples
+.sp
+Read a required port and two optional settings. The stored \fBfalse\fP
+disables debugging and the missing timeout defaults to five seconds.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+int main(void)
+{
+    edn_result_t r = edn_read_document(\(dq{:port 8080 :debug false}\(dq, 0);
+    if (r.error != EDN_OK)
+        return 1;
+
+    int64_t port;
+    if (!edn_get_int(r.value, \(dqport\(dq, &port)) {
+        fputs(\(dqExpected an integer for :port\en\(dq, stderr);
+        edn_free(r.value);
+        return 1;
+    }
+    bool debug = edn_get_bool_or(r.value, \(dqdebug\(dq, true);
+    double timeout = edn_get_double_or(r.value, \(dqtimeout\(dq, 5.0);
+    edn_free(r.value);
+
+    printf(\(dqport=%lld debug=%s timeout=%.1f\en\(dq, (long long) port,
+           debug ? \(dqon\(dq : \(dqoff\(dq, timeout);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Iterate over a map and look up different kinds of keys.
 .INDENT 0.0
 .INDENT 3.5
 .sp
@@ -289,6 +364,6 @@ int main(void)
 .UNINDENT
 .SH See also
 .sp
-\fBedn\fP(3), \fBedn_type\fP(3), \fBedn_string_get\fP(3),
-\fBedn_external_create\fP(3)
+\fBedn\fP(3), \fBedn_type\fP(3), \fBedn_int64_get\fP(3),
+\fBedn_string_get\fP(3), \fBedn_external_create\fP(3)
 .\" End of generated man page.

@@ -1294,6 +1294,33 @@ edn_value_t* edn_map_get_string_key(const edn_value_t* map, const char* key) {
     return NULL;
 }
 
+bool edn_get_int(const edn_value_t* map, const char* keyword, int64_t* out) {
+    return edn_int64_get(edn_map_get_keyword(map, keyword), out);
+}
+
+bool edn_get_bool(const edn_value_t* map, const char* keyword, bool* out) {
+    return edn_bool_get(edn_map_get_keyword(map, keyword), out);
+}
+
+bool edn_get_double(const edn_value_t* map, const char* keyword, double* out) {
+    return edn_double_get(edn_map_get_keyword(map, keyword), out);
+}
+
+int64_t edn_get_int_or(const edn_value_t* map, const char* keyword, int64_t fallback) {
+    int64_t value;
+    return edn_get_int(map, keyword, &value) ? value : fallback;
+}
+
+bool edn_get_bool_or(const edn_value_t* map, const char* keyword, bool fallback) {
+    bool value;
+    return edn_get_bool(map, keyword, &value) ? value : fallback;
+}
+
+double edn_get_double_or(const edn_value_t* map, const char* keyword, double fallback) {
+    double value;
+    return edn_get_double(map, keyword, &value) ? value : fallback;
+}
+
 /* Tagged Literal API */
 
 bool edn_tagged_get(const edn_value_t* value, const char** tag, size_t* tag_length,

@@ -589,6 +589,20 @@ EDN_API edn_value_t* edn_map_get_namespaced_keyword(const edn_value_t* map, cons
 EDN_API edn_value_t* edn_map_get_string_key(const edn_value_t* map, const char* key);
 
 /**
+ * Look up an unqualified keyword by name, as in edn_map_get_keyword().
+ * Accept only EDN_TYPE_INT, EDN_TYPE_BOOL or EDN_TYPE_FLOAT, respectively.
+ * The checked forms return false and leave the output unchanged on failure.
+ * The _or forms return the fallback on failure.
+ */
+EDN_API bool edn_get_int(const edn_value_t* map, const char* keyword, int64_t* out);
+EDN_API bool edn_get_bool(const edn_value_t* map, const char* keyword, bool* out);
+EDN_API bool edn_get_double(const edn_value_t* map, const char* keyword, double* out);
+
+EDN_API int64_t edn_get_int_or(const edn_value_t* map, const char* keyword, int64_t fallback);
+EDN_API bool edn_get_bool_or(const edn_value_t* map, const char* keyword, bool fallback);
+EDN_API double edn_get_double_or(const edn_value_t* map, const char* keyword, double fallback);
+
+/**
  * Tagged Literal API
  */
 

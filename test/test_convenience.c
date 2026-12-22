@@ -323,6 +323,61 @@ TEST(map_get_string_key_null_key) {
     edn_free(r.value);
 }
 
+TEST(typed_keyword_values) {
+    edn_result_t r =
+        edn_read_document("{:id 4294967296 :port 0 :debug false :timeout 2.5 :delay 0.0}", 0);
+    assert(r.error == EDN_OK);
+    int64_t id;
+    bool debug = true;
+    double timeout;
+    assert(edn_get_int(r.value, "id", &id));
+    assert_int_eq(id, INT64_C(4294967296));
+    assert(edn_get_bool(r.value, "debug", &debug));
+    assert(!debug);
+    assert(edn_get_double(r.value, "timeout", &timeout));
+    assert_double_eq(timeout, 2.5);
+
+    assert_int_eq(edn_get_int_or(r.value, "port", 8080), 0);
+    assert(!edn_get_bool_or(r.value, "debug", true));
+    assert_double_eq(edn_get_double_or(r.value, "delay", 5.0), 0.0);
+    edn_free(r.value);
+}
+
+TEST(typed_keyword_failures) {
+    edn_result_t r =
+        edn_read_document("{:port 80 :debug true :timeout 2.5 :empty nil :big 1N :decimal 1.0M "
+                          ":db/id 42 \"id\" 3}",
+                          0);
+    assert(r.error == EDN_OK);
+    int64_t port = -1;
+    bool debug = false;
+    double timeout = 9.5;
+    assert(!edn_get_int(r.value, "timeout", &port));
+    assert(!edn_get_int(r.value, "big", &port));
+    assert(!edn_get_int(r.value, "id", &port));
+    assert(!edn_get_int(r.value, "db/id", &port));
+    assert(!edn_get_int(r.value, ":port", &port));
+    assert(!edn_get_bool(r.value, "missing", &debug));
+    assert(!edn_get_bool(r.value, "port", &debug));
+    assert(!edn_get_double(r.value, "port", &timeout));
+    assert(!edn_get_double(r.value, "decimal", &timeout));
+    assert(!edn_get_double(r.value, "empty", &timeout));
+    assert_int_eq(port, -1);
+    assert(!debug);
+    assert_double_eq(timeout, 9.5);
+
+    assert(!edn_get_int(r.value, "port", NULL));
+    assert(!edn_get_bool(r.value, "debug", NULL));
+    assert(!edn_get_double(r.value, "timeout", NULL));
+    assert_int_eq(edn_get_int_or(r.value, "missing", 8080), 8080);
+    assert(edn_get_bool_or(r.value, "empty", true));
+    assert_double_eq(edn_get_double_or(r.value, "port", 3.5), 3.5);
+    assert_int_eq(edn_get_int_or(NULL, "port", -1), -1);
+    assert(edn_get_bool_or(r.value, NULL, true));
+    assert_double_eq(edn_get_double_or(edn_map_get_keyword(r.value, "debug"), "timeout", 1.5), 1.5);
+    edn_free(r.value);
+}
+
 /* ========== Combined/Integration Tests ========== */
 
 TEST(combined_type_checks) {
@@ -432,6 +487,8 @@ int main(void) {
     RUN_TEST(map_get_string_key_empty_string);
     RUN_TEST(map_get_string_key_null_map);
     RUN_TEST(map_get_string_key_null_key);
+    RUN_TEST(typed_keyword_values);
+    RUN_TEST(typed_keyword_failures);
 
     /* Integration */
     printf("\nIntegration Tests:\n");

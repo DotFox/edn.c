@@ -9,7 +9,7 @@
 :Manual section: 3
 :Manual group: EDN.C Manual
 :Version: edn.c
-:Date: 2026-12-15
+:Date: 2026-12-22
 
 Synopsis
 ========
@@ -45,6 +45,20 @@ Synopsis
    edn_value_t *edn_map_get_string_key(const edn_value_t *map,
                                        const char *key);
 
+   bool edn_get_int(const edn_value_t *map, const char *keyword,
+                    int64_t *out);
+   bool edn_get_bool(const edn_value_t *map, const char *keyword,
+                     bool *out);
+   bool edn_get_double(const edn_value_t *map, const char *keyword,
+                       double *out);
+
+   int64_t edn_get_int_or(const edn_value_t *map, const char *keyword,
+                          int64_t fallback);
+   bool edn_get_bool_or(const edn_value_t *map, const char *keyword,
+                        bool fallback);
+   double edn_get_double_or(const edn_value_t *map, const char *keyword,
+                            double fallback);
+
 Description
 ===========
 
@@ -52,8 +66,9 @@ Each function works on one collection type only. Called with a value of
 another type, for example ``edn_vector_count()`` with a list, it behaves as
 if the collection were empty.
 
-The returned values belong to the tree of the collection. They stay valid
-until the tree is freed and must not be passed to ``edn_free()``.
+Returned ``edn_value_t`` pointers belong to the collection's tree. They
+remain valid for the lifetime of the tree and must not be passed to
+``edn_free()``.
 
 Counting and indexing
 ---------------------
@@ -99,6 +114,24 @@ Lookups use a linear scan if the keys or set elements contain external
 values or if the index cannot be allocated. ``edn_map_get_string_key()``
 always uses a linear scan.
 
+Typed keyword lookups
+---------------------
+
+Use ``edn_get_int()``, ``edn_get_bool()`` or ``edn_get_double()`` to look
+up a keyword and check its value in one call. Pass the name without the
+leading colon. As with ``edn_map_get_keyword()``, ``"port"`` finds ``:port``
+and skips both the string key ``"port"`` and the namespaced keyword
+``:server/port``.
+
+The functions accept only ``EDN_TYPE_INT``, ``EDN_TYPE_BOOL`` and
+``EDN_TYPE_FLOAT``, respectively. For example, ``edn_get_double()`` accepts
+``2.0`` and rejects ``2``. To convert other numeric types, pass the result
+of ``edn_map_get_keyword()`` to ``edn_number_as_double()``.
+
+Use the checked forms for required fields. The ``_or`` forms are useful
+when a missing field and a field of the wrong type should both select
+the same default.
+
 Equality
 --------
 
@@ -134,24 +167,64 @@ Return value
 The count functions return the number of elements, or 0 if ``value`` is
 ``NULL`` or of another type.
 
-The functions that return a value return ``NULL`` if there is no such
-element: ``index`` is out of range, no key matches, an argument is
-``NULL``, or the collection is of another type.
+Functions returning ``edn_value_t *`` return ``NULL`` if ``index`` is out of
+range, no key matches, an argument is ``NULL`` or the collection is of
+another type.
 
 ``edn_set_contains()`` and ``edn_map_contains_key()`` return ``true`` if a
 matching element or key exists, and ``false`` otherwise.
 
+The checked typed lookups write to ``*out`` and return ``true`` on success.
+They return ``false`` without changing the output if an argument is
+``NULL``, the collection is not a map, the key is absent or the value
+is ``nil`` or has the wrong type.
+
+``edn_get_int_or()``, ``edn_get_bool_or()`` and ``edn_get_double_or()``
+return the stored scalar on success and ``fallback`` on failure.
+Stored values of ``false``, ``0`` and ``0.0`` are preserved.
+
 Notes
 =====
 
-A ``NULL`` return from a lookup means that the key is absent. A key that is
-present with the value ``nil`` yields a non-``NULL`` value of type
+For a valid map and key, ``edn_map_lookup()`` returns ``NULL`` if the key
+is absent. A key with the value ``nil`` yields a non-``NULL`` value of type
 ``EDN_TYPE_NIL``. Because ``edn_type()`` returns ``EDN_TYPE_NIL`` for a
 ``NULL`` pointer as well, compare the pointer with ``NULL`` to tell the two
 cases apart.
 
 Examples
 ========
+
+Read a required port and two optional settings. The stored ``false``
+disables debugging and the missing timeout defaults to five seconds.
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+
+   int main(void)
+   {
+       edn_result_t r = edn_read_document("{:port 8080 :debug false}", 0);
+       if (r.error != EDN_OK)
+           return 1;
+
+       int64_t port;
+       if (!edn_get_int(r.value, "port", &port)) {
+           fputs("Expected an integer for :port\n", stderr);
+           edn_free(r.value);
+           return 1;
+       }
+       bool debug = edn_get_bool_or(r.value, "debug", true);
+       double timeout = edn_get_double_or(r.value, "timeout", 5.0);
+       edn_free(r.value);
+
+       printf("port=%lld debug=%s timeout=%.1f\n", (long long) port,
+              debug ? "on" : "off", timeout);
+       return 0;
+   }
+
+Iterate over a map and look up different kinds of keys.
 
 .. code-block:: c
 
@@ -256,5 +329,5 @@ leaf per line and delegates formatting of other types to **edn_write**\ (3).
 See also
 ========
 
-**edn**\ (3), **edn_type**\ (3), **edn_string_get**\ (3),
-**edn_external_create**\ (3)
+**edn**\ (3), **edn_type**\ (3), **edn_int64_get**\ (3),
+**edn_string_get**\ (3), **edn_external_create**\ (3)
