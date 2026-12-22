@@ -40,11 +40,13 @@ a source checkout. See \fBedn\fP(3) for a first program and \fBedn\fP(5)
 for the syntax the reader accepts.
 .SH Two-file distribution
 .sp
-To embed edn.c in a project without installing the library, run
-\fBmake amalgamation\fP with GNU Make and awk. Copy \fBdist/edn.c\fP and
-\fBdist/edn.h\fP together. The C file includes the private headers, the
-Ryū conversion code and the license texts. The public header is a copy
-of \fBinclude/edn.h\fP\&.
+To embed edn.c in a project, unpack the \fBedn\-amalgamation\fP archive from
+a GitHub release and copy \fBedn.c\fP and \fBedn.h\fP together. The C file
+includes the private headers, the Ryū conversion code and the license
+texts. The public header is a copy of \fBinclude/edn.h\fP\&.
+.sp
+To generate the same files from a source checkout, run \fBmake amalgamation\fP
+with GNU Make and awk. The files are written to \fBdist/\fP\&.
 .sp
 Compile \fBedn.c\fP once as C11. Include only \fBedn.h\fP in application code.
 For example, save the quick start from \fBedn\fP(3) as \fBhello.c\fP next to
@@ -67,6 +69,18 @@ do not change the generated files.
 Run \fBmake test\-amalgamation\fP to compile the pair in a temporary directory
 and run the test suite against it. Use \fBmake test\-amalgamation ALL=1\fP
 to check both extensions together.
+.SS Release archives
+.sp
+\fBmake dist\fP uses CMake\(aqs archive tools to package the two files as
+\fBdist/edn\-amalgamation\-VERSION.tar.gz\fP and \fBdist/edn\-amalgamation\-VERSION.zip\fP\&.
+Each archive contains a directory named \fBedn\-amalgamation\-VERSION\fP\&.
+\fBmake version\fP prints the version from \fBinclude/edn.h\fP\&.
+.sp
+Pushing a new tag of the form \fBMAJOR.MINOR.PATCH\fP (without a leading
+\fBv\fP) triggers the GitHub release workflow. The tag must match the header
+version. The workflow tests the two files with the default settings and
+with both extensions enabled, then publishes a release with generated
+notes and both archives.
 .SH GNU Make
 .sp
 On Linux and macOS, build the static library and run the test suite with

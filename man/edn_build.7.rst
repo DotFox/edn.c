@@ -22,11 +22,13 @@ for the syntax the reader accepts.
 Two-file distribution
 =====================
 
-To embed edn.c in a project without installing the library, run
-``make amalgamation`` with GNU Make and awk. Copy ``dist/edn.c`` and
-``dist/edn.h`` together. The C file includes the private headers, the
-Ryū conversion code and the license texts. The public header is a copy
-of ``include/edn.h``.
+To embed edn.c in a project, unpack the ``edn-amalgamation`` archive from
+a GitHub release and copy ``edn.c`` and ``edn.h`` together. The C file
+includes the private headers, the Ryū conversion code and the license
+texts. The public header is a copy of ``include/edn.h``.
+
+To generate the same files from a source checkout, run ``make amalgamation``
+with GNU Make and awk. The files are written to ``dist/``.
 
 Compile ``edn.c`` once as C11. Include only ``edn.h`` in application code.
 For example, save the quick start from **edn**\ (3) as ``hello.c`` next to
@@ -45,6 +47,20 @@ do not change the generated files.
 Run ``make test-amalgamation`` to compile the pair in a temporary directory
 and run the test suite against it. Use ``make test-amalgamation ALL=1``
 to check both extensions together.
+
+Release archives
+----------------
+
+``make dist`` uses CMake's archive tools to package the two files as
+``dist/edn-amalgamation-VERSION.tar.gz`` and ``dist/edn-amalgamation-VERSION.zip``.
+Each archive contains a directory named ``edn-amalgamation-VERSION``.
+``make version`` prints the version from ``include/edn.h``.
+
+Pushing a new tag of the form ``MAJOR.MINOR.PATCH`` (without a leading
+``v``) triggers the GitHub release workflow. The tag must match the header
+version. The workflow tests the two files with the default settings and
+with both extensions enabled, then publishes a release with generated
+notes and both archives.
 
 GNU Make
 ========

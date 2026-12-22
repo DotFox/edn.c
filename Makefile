@@ -153,6 +153,10 @@ shared: $(SHARED_LIB)
 	@echo "✓ Shared library build complete: $(SHARED_LIB)"
 	@echo "  Use this for FFI bindings (Java, Python, etc.)"
 
+.PHONY: version
+version:
+	@echo "$(VERSION)"
+
 .PHONY: amalgamation
 amalgamation: dist/edn.c dist/edn.h
 
@@ -166,6 +170,18 @@ dist/edn.h: include/edn.h
 	@echo "  COPY    $@"
 	$(Q)mkdir -p dist
 	$(Q)cp $< $@
+
+DIST_NAME = edn-amalgamation-$(VERSION)
+
+.PHONY: dist
+dist: amalgamation
+	@echo "  DIST    dist/$(DIST_NAME).{tar.gz,zip}"
+	$(Q)set -e; dir=$$(mktemp -d dist/.pack.XXXXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+		mkdir "$$dir/$(DIST_NAME)"; \
+		cp dist/edn.c dist/edn.h "$$dir/$(DIST_NAME)/"; \
+		(cd "$$dir" && cmake -E tar czf $(DIST_NAME).tar.gz --format=gnutar $(DIST_NAME) && \
+			cmake -E tar cf $(DIST_NAME).zip --format=zip $(DIST_NAME)); \
+		mv "$$dir/$(DIST_NAME).tar.gz" "$$dir/$(DIST_NAME).zip" dist/
 
 .PHONY: test-amalgamation
 test-amalgamation: amalgamation
@@ -352,6 +368,7 @@ clean:
 	$(Q)rm -rf profile_*.trace
 	$(Q)rm -f .build-flags
 	$(Q)rm -f dist/edn.c dist/edn.c.tmp dist/edn.h
+	$(Q)rm -f dist/edn-amalgamation-*.tar.gz dist/edn-amalgamation-*.zip
 
 # Man pages
 # The sources are man/*.rst.
@@ -500,7 +517,9 @@ help:
 	@echo "Native builds:"
 	@echo "  make                  - Build static library ($(LIB))"
 	@echo "  make shared           - Build shared library ($(SHARED_LIB)) for FFI"
+	@echo "  make version          - Print the library version"
 	@echo "  make amalgamation     - Generate dist/edn.c and dist/edn.h"
+	@echo "  make dist             - Package the two-file distribution as tar.gz and ZIP (requires CMake)"
 	@echo "  make test-amalgamation - Run all tests against the two-file distribution"
 	@echo "  make test             - Build and run all tests"
 	@echo "  make check            - Alias for 'make test'"

@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+jobs:
+  release:
+    if: github.event.created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      with:
+        persist-credentials: false
+
+    - name: Check tag against include/edn.h
+      run: |
+        version=$(make -s version)
+        if [ "$GITHUB_REF_NAME" != "$version" ]; then
+          echo "::error::Tag $GITHUB_REF_NAME does not match edn.c $version"
+          exit 1
+        fi
+
+    - name: Test the two-file distribution
+      run: |
+        make test-amalgamation
+        make test-amalgamation ALL=1
+
+    - name: Package the two-file distribution
+      run: make dist
+
+    - name: Publish release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        archive="dist/edn-amalgamation-$GITHUB_REF_NAME"
+        gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+          "$archive.tar.gz" "$archive.zip"
