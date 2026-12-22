@@ -7,6 +7,7 @@ the data format used by Clojure.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 - Read UTF-8 data with a zero-copy reader and custom handlers for tagged literals.
+- Process EDN as it arrives and skip unwanted forms with the event reader.
 - Write compact or pretty-printed EDN, or emit values incrementally without building a tree.
 - Build for Linux, macOS, BSD, Windows and WebAssembly, with SIMD support for x86-64, ARM64 and Wasm.
 
@@ -18,6 +19,7 @@ the data format used by Clojure.
 |------|----------|
 | [edn(3)](man/edn.3.rst) | Quick start, ownership, optional features, errors and thread safety |
 | [edn_read(3)](man/edn_read.3.rst) | Reading documents, parse options and reusable contexts |
+| [edn_reader_create(3)](man/edn_reader_create.3.rst) | Streaming event reader, callbacks and skipping forms |
 | [edn_type(3)](man/edn_type.3.rst) | Value types and type predicates |
 | [edn_int64_get(3)](man/edn_int64_get.3.rst) | Integers, floats, big numbers, ratios |
 | [edn_string_get(3)](man/edn_string_get.3.rst) | Strings, characters, symbols, keywords |
