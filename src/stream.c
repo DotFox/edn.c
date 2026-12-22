@@ -428,7 +428,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
         }
 #endif
     } else {
-        stream_complete(r, EDN_EVENT_VALUE, edn_type(value), value, r->start);
+        stream_complete(r, EDN_EVENT_VALUE, value ? value->type : EDN_TYPE_NIL, value, r->start);
     }
     if (mode != STREAM_SKIP)
         stream_trim(r);
@@ -476,8 +476,6 @@ static void stream_dispatch(edn_reader_t* r, unsigned char c) {
 }
 
 static void stream_start(edn_reader_t* r, unsigned char c) {
-    if (edn_is_whitespace(c))
-        return;
     if (c == ';') {
         r->state = STREAM_COMMENT;
         return;
@@ -582,6 +580,10 @@ static void stream_scan(edn_reader_t* r, const char* p, const char* end) {
         unsigned char c = (unsigned char) *p;
         switch (r->state) {
             case STREAM_IDLE:
+                if (edn_is_whitespace(c)) {
+                    stream_advance(r, *p++);
+                    break;
+                }
                 segment = p;
                 r->start = r->pos;
                 stream_advance(r, *p++);
