@@ -1099,6 +1099,22 @@ TEST(edn_parse_float_no_leading_zero) {
     edn_free(r.value);
 }
 
+TEST(edn_parse_missing_fraction_digits) {
+    const char* inputs[] = {"1.", "1.e3", "1.M", "-0.", "+0.E-2M"};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        edn_result_t r = edn_read_document(inputs[i], 0);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        assert(r.error == EDN_OK);
+        assert(edn_type(r.value) == (strchr(inputs[i], 'M') ? EDN_TYPE_BIGDEC : EDN_TYPE_FLOAT));
+#else
+        assert(r.error == EDN_ERROR_INVALID_NUMBER);
+        assert_uint_eq(r.error_start.offset, 0);
+        assert_uint_eq(r.error_end.offset, strchr(inputs[i], '.') + 1 - inputs[i]);
+#endif
+        edn_free(r.value);
+    }
+}
+
 TEST(edn_parse_float_long_literal) {
     /* A literal longer than the stack buffer of the strtod() fallback: 1.111...1 */
     char input[1024];
@@ -2040,6 +2056,7 @@ int main(void) {
     run_test_edn_parse_float_negative();
     run_test_edn_parse_float_leading_zero();
     run_test_edn_parse_float_no_leading_zero();
+    run_test_edn_parse_missing_fraction_digits();
     run_test_edn_parse_float_long_literal();
     run_test_edn_parse_float_long_literal_with_exponent();
 

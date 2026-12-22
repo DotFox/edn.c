@@ -74,9 +74,12 @@ Floats
 ------
 
 A number with a fraction, an exponent or both is an ``EDN_TYPE_FLOAT``:
-``1.5``, ``1e10``, ``2.5E-3``. A digit is required before the decimal point
-but not after it, so ``1.`` is a float while ``.5`` is a symbol. A number
-too large for a ``double`` reads as infinity.
+``1.5``, ``1e10``, ``2.5E-3``. A decimal point in a number requires at least
+one digit on each side. The token ``.5`` is a symbol. A number too large
+for a ``double`` reads as infinity.
+
+*Clojure extension:* digits after the decimal point may be omitted, as in
+``1.``, ``1.e3`` and ``1.M``.
 
 ``##Inf``, ``##-Inf`` and ``##NaN`` are positive infinity, negative
 infinity and not-a-number.

@@ -769,7 +769,13 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         }
 #endif
 
-        /* Parse fractional digits */
+#ifndef EDN_ENABLE_CLOJURE_EXTENSION
+        if (c < '0' || c > '9') {
+            set_number_error(parser, start, "Expected digit after decimal point");
+            return NULL;
+        }
+#endif
+
         while ((c >= '0' && c <= '9')
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
                || c == '_'

@@ -86,9 +86,12 @@ Letters stand for the digits from 10 and may be in either case.
 .SS Floats
 .sp
 A number with a fraction, an exponent or both is an \fBEDN_TYPE_FLOAT\fP:
-\fB1.5\fP, \fB1e10\fP, \fB2.5E\-3\fP\&. A digit is required before the decimal point
-but not after it, so \fB1.\fP is a float while \fB\&.5\fP is a symbol. A number
-too large for a \fBdouble\fP reads as infinity.
+\fB1.5\fP, \fB1e10\fP, \fB2.5E\-3\fP\&. A decimal point in a number requires at least
+one digit on each side. The token \fB\&.5\fP is a symbol. A number too large
+for a \fBdouble\fP reads as infinity.
+.sp
+\fIClojure extension:\fP digits after the decimal point may be omitted, as in
+\fB1.\fP, \fB1.e3\fP and \fB1.M\fP\&.
 .sp
 \fB##Inf\fP, \fB##\-Inf\fP and \fB##NaN\fP are positive infinity, negative
 infinity and not\-a\-number.

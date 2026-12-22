@@ -269,8 +269,15 @@ TEST(scalar_parity) {
 
 TEST(number_boundaries) {
     compare_vector("[1\\a 1N\\b +1.2\\space #_1\\c]");
+    compare_vector("[1.0 1e3 1M 0.0M -1.0e3M]");
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     compare_vector("[1/2\\a 0xff\\b]");
+    compare_vector("[1. 1.e3 1.M -0. +0.E-2M]");
+#else
+    compare_error("1.");
+    compare_error("[0\n 1.e3]");
+    compare_error("[#_1.M 2]");
+    compare_error("[-0.]");
 #endif
 }
 
