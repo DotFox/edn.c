@@ -40,6 +40,8 @@ static const char* identifier_error(const edn_name_t* id, bool keyword) {
     if (*first == ':')
         return "Invalid identifier";
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    if (id->ns_length && id->namespace[id->ns_length - 1] == ':')
+        return "A namespace cannot end with ':'";
     if (id->name_length && id->name[id->name_length - 1] == ':')
         return "An identifier cannot end with ':'";
 #else

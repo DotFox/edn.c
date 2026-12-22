@@ -271,8 +271,13 @@ TEST(scalar_parity) {
 }
 
 TEST(trailing_colon) {
-    compare_vector("[a:b :a:b ns/:x foo:/bar \\: \"foo:\"]");
+    compare_vector("[a:b :a:b ns/:x a:b/c a/b:/c :a/b:/c \\: \"foo:\"]");
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_error("foo:/bar");
+    compare_error("[:foo:/bar]");
+    compare_error("[a:/b/c]");
+    compare_error("[:a:/b/c]");
+    compare_error("#ns:/tag 42");
     compare_error("foo:");
     compare_error("[:foo:]");
     compare_error("[ns/foo: 1]");
@@ -280,7 +285,8 @@ TEST(trailing_colon) {
     compare_error("#ns/tag: 42");
     compare_error("#:ns:{:a 1}");
 #else
-    compare_vector("[foo: :foo: ns/foo: :ns/foo:]");
+    compare_vector("[foo: :foo: ns/foo: :ns/foo: foo:/bar :foo:/bar a:/b/c :a:/b/c]");
+    check_splits("#ns:/tag 42", 0, 0, "0#ns:/tag 042");
     check_splits("#ns/tag: 42", 0, 0, "0#ns/tag: 042");
 #endif
 }

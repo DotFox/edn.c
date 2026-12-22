@@ -210,10 +210,11 @@ delimiters \fB\(dq ( ) [ ] { } ; \e\fP and the characters \fB@ ^ \(ga ~\fP\&. It
 contain \fB::\fP\&. Bytes outside ASCII are accepted, so symbols may
 use any Unicode letters.
 .sp
-By default, symbols, keywords and tags may end with a colon, as in
-\fBfoo:\fP, \fB:foo:\fP and \fB#ns/tag: 42\fP\&. The \fIClojure extension\fP rejects
-these forms. A single colon inside a name, as in \fBfoo:bar\fP, is valid
-in both builds.
+By default, the namespace and name of a symbol, keyword or tag may each
+end with a colon. The \fIClojure extension\fP rejects forms such as \fBfoo:\fP,
+\fB:foo:/bar\fP and \fB#ns:/tag 42\fP\&. Only the first slash separates the
+namespace from the name, so the extension rejects \fBa:/b/c\fP and accepts
+\fBa/b:/c\fP\&. Both builds accept \fBfoo:bar\fP and \fBa:b/c\fP\&.
 .sp
 By default, \fBa^b\fP is an invalid identifier. With the \fIClojure extension\fP,
 \fB^\fP ends the preceding token and introduces metadata even without

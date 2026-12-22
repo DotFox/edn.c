@@ -1820,10 +1820,15 @@ TEST(emit_symbol_ns) {
 }
 
 TEST(emit_trailing_colon) {
-    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns:", "x"), 0); }, "ns:/x");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "a:b", "x"), 0); }, "a:b/x");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "a", "b:/c"), 0); }, "a/b:/c");
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     EMITTER_OUTPUT_EQ(
         {
+            assert_int_eq(edn_emit_symbol_ns(em, "ns:", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_symbol_ns(em, "a:", "b/c"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_keyword_ns(em, "ns:", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_tag(em, "ns:/tag"), -EDN_ERROR_INVALID_ARGUMENT);
             assert_int_eq(edn_emit_symbol(em, "foo:"), -EDN_ERROR_INVALID_ARGUMENT);
             assert_int_eq(edn_emit_keyword_ns(em, "ns", "foo:"), -EDN_ERROR_INVALID_ARGUMENT);
             assert_int_eq(edn_emit_tag(em, "ns/tag:"), -EDN_ERROR_INVALID_ARGUMENT);
@@ -1831,6 +1836,9 @@ TEST(emit_trailing_colon) {
         },
         ":a:b");
 #else
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns:", "x"), 0); }, "ns:/x");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "a:", "b/c"), 0); }, "a:/b/c");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_keyword_ns(em, "ns:", "x"), 0); }, ":ns:/x");
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol(em, "foo:"), 0); }, "foo:");
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_keyword_ns(em, "ns", "foo:"), 0); }, ":ns/foo:");
     EMITTER_OUTPUT_EQ(
