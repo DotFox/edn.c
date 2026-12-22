@@ -29,7 +29,7 @@ static bool scan_identifier(const char* start, const char* end, edn_name_t* id) 
     return true;
 }
 
-static const char* identifier_start_error(const edn_name_t* id, bool keyword) {
+static const char* identifier_error(const edn_name_t* id, bool keyword) {
     const char* first = id->namespace ? id->namespace : id->name;
     size_t length = id->namespace ? id->ns_length : id->name_length;
     if (!length) {
@@ -39,7 +39,10 @@ static const char* identifier_start_error(const edn_name_t* id, bool keyword) {
     }
     if (*first == ':')
         return "Invalid identifier";
-#ifndef EDN_ENABLE_CLOJURE_EXTENSION
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    if (id->name_length && id->name[id->name_length - 1] == ':')
+        return "An identifier cannot end with ':'";
+#else
     if (!keyword && *first == '.' && length > 1 && first[1] >= '0' && first[1] <= '9')
         return "A symbol cannot start with a dot followed by a digit";
 #endif
@@ -61,7 +64,7 @@ bool edn_valid_tag(const char* tag, size_t length) {
     edn_name_t id;
     return length && is_tag_start((unsigned char) *tag) &&
            scan_identifier(tag, tag + length, &id) && id.name + id.name_length == tag + length &&
-           symbol_type(&id) == EDN_TYPE_SYMBOL;
+           !identifier_error(&id, false) && symbol_type(&id) == EDN_TYPE_SYMBOL;
 }
 
 /* The emitter receives separate slices. Only the first slash splits a namespace,
@@ -69,7 +72,7 @@ bool edn_valid_tag(const char* tag, size_t length) {
 bool edn_valid_identifier(const edn_name_t* id, bool keyword) {
     const char* first = id->namespace ? id->namespace : id->name;
     size_t length = id->namespace ? id->ns_length : id->name_length;
-    if (identifier_start_error(id, keyword))
+    if (identifier_error(id, keyword))
         return false;
     if (!keyword &&
         edn_atom_type(edn_char_type((unsigned char) *first), first, length) != CHAR_TYPE_IDENTIFIER)
@@ -101,7 +104,7 @@ edn_value_t* edn_read_identifier(edn_parser_t* parser) {
     }
     parser->current = id.name + id.name_length;
     bool keyword = *start == ':';
-    const char* error = identifier_start_error(&id, keyword);
+    const char* error = identifier_error(&id, keyword);
     if (error) {
         edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX, error, start, parser->current);
         return NULL;

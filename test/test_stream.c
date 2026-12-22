@@ -270,6 +270,21 @@ TEST(scalar_parity) {
 #endif
 }
 
+TEST(trailing_colon) {
+    compare_vector("[a:b :a:b ns/:x foo:/bar \\: \"foo:\"]");
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_error("foo:");
+    compare_error("[:foo:]");
+    compare_error("[ns/foo: 1]");
+    compare_error("[#_ :ns/foo: 1]");
+    compare_error("#ns/tag: 42");
+    compare_error("#:ns:{:a 1}");
+#else
+    compare_vector("[foo: :foo: ns/foo: :ns/foo:]");
+    check_splits("#ns/tag: 42", 0, 0, "0#ns/tag: 042");
+#endif
+}
+
 TEST(number_boundaries) {
     compare_vector("[1\\a 1N\\b +1.2\\space #_1\\c]");
     compare_vector("[1.0 1e3 1M 0.0M -1.0e3M]");
@@ -499,6 +514,7 @@ int main(void) {
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
     RUN_TEST(scalar_parity);
+    RUN_TEST(trailing_colon);
     RUN_TEST(number_boundaries);
     RUN_TEST(scalar_error_ranges);
     RUN_TEST(structural_errors);

@@ -1819,6 +1819,29 @@ TEST(emit_symbol_ns) {
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns", "foo"), 0); }, "ns/foo");
 }
 
+TEST(emit_trailing_colon) {
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns:", "x"), 0); }, "ns:/x");
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_symbol(em, "foo:"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_keyword_ns(em, "ns", "foo:"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_tag(em, "ns/tag:"), -EDN_ERROR_INVALID_ARGUMENT);
+            assert_int_eq(edn_emit_keyword(em, "a:b"), 0);
+        },
+        ":a:b");
+#else
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol(em, "foo:"), 0); }, "foo:");
+    EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_keyword_ns(em, "ns", "foo:"), 0); }, ":ns/foo:");
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_tag(em, "ns/tag:"), 0);
+            assert_int_eq(edn_emit_int(em, 1), 0);
+        },
+        "#ns/tag: 1");
+#endif
+}
+
 TEST(emit_dot_followed_by_digit) {
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_keyword(em, ".5"), 0); }, ":.5");
     EMITTER_OUTPUT_EQ({ assert_int_eq(edn_emit_symbol_ns(em, "ns", ".5"), 0); }, "ns/.5");
@@ -2995,6 +3018,7 @@ int main(void) {
     RUN_TEST(emit_symbol_simple);
     RUN_TEST(emit_symbol_ns);
     RUN_TEST(emit_dot_followed_by_digit);
+    RUN_TEST(emit_trailing_colon);
     RUN_TEST(emit_symbol_lone_slash);
     RUN_TEST(emit_symbol_ns_slash_name);
     RUN_TEST(emit_keyword_ns_slash_name);

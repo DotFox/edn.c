@@ -204,6 +204,11 @@ delimiters ``" ( ) [ ] { } ; \`` and the characters ``@ ^ ` ~``. It may not
 contain ``::``. Bytes outside ASCII are accepted, so symbols may
 use any Unicode letters.
 
+By default, symbols, keywords and tags may end with a colon, as in
+``foo:``, ``:foo:`` and ``#ns/tag: 42``. The *Clojure extension* rejects
+these forms. A single colon inside a name, as in ``foo:bar``, is valid
+in both builds.
+
 By default, ``a^b`` is an invalid identifier. With the *Clojure extension*,
 ``^`` ends the preceding token and introduces metadata even without
 whitespace. For example, ``[a^b x]`` reads as two symbols, ``a`` and ``x``,

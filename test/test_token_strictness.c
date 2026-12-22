@@ -297,9 +297,13 @@ TEST(identifier_scan_agrees_with_delimiter_table_at_every_position) {
                     size_t expected_len = kind == 0 ? len : pos;
                     const char* name = NULL;
                     size_t name_len = 0;
-                    bool ok = kind == 2 ? r.error == EDN_ERROR_INVALID_SYNTAX
-                                        : edn_symbol_get(r.value, NULL, NULL, &name, &name_len) &&
-                                              name_len == expected_len;
+                    bool invalid = kind == 2;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+                    invalid |= byte == ':' && pos + 1 == len;
+#endif
+                    bool ok = invalid ? r.error == EDN_ERROR_INVALID_SYNTAX
+                                      : edn_symbol_get(r.value, NULL, NULL, &name, &name_len) &&
+                                            name_len == expected_len;
                     if (!ok) {
                         printf("\n    byte 0x%02X at %zu of %zu, tail %d (error %d, length %zu)",
                                byte, pos, len, with_tail, (int) r.error, name_len);
