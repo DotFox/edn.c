@@ -1,0 +1,123 @@
+#include "bench_alloc.h"
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+
+#include <string.h>
+
+#include "../src/edn_internal.h"
+#include "bench_data.h"
+
+typedef union {
+    max_align_t alignment;
+    size_t size;
+} allocation_t;
+
+static struct {
+    size_t calls;
+    size_t requested;
+    size_t live;
+    size_t peak;
+} stats;
+
+void bench_free(void* ptr) {
+    if (ptr) {
+        allocation_t* header = (allocation_t*) ptr - 1;
+        stats.live -= header->size;
+        free(header);
+    }
+}
+
+void* bench_realloc(void* ptr, size_t size) {
+    if (size > SIZE_MAX - sizeof(allocation_t)) {
+        return NULL;
+    }
+    allocation_t* old = ptr ? (allocation_t*) ptr - 1 : NULL;
+    size_t previous = old ? old->size : 0;
+    allocation_t* header = realloc(old, sizeof(*header) + size);
+    if (!header) {
+        return NULL;
+    }
+    header->size = size;
+    stats.calls++;
+    stats.requested += size;
+    stats.live = stats.live - previous + size;
+    if (stats.live > stats.peak) {
+        stats.peak = stats.live;
+    }
+    return header + 1;
+}
+
+void* bench_malloc(size_t size) {
+    return bench_realloc(NULL, size);
+}
+
+void* bench_calloc(size_t count, size_t size) {
+    if (size && count > SIZE_MAX / size) {
+        return NULL;
+    }
+    void* ptr = bench_malloc(count * size);
+    if (ptr) {
+        memset(ptr, 0, count * size);
+    }
+    return ptr;
+}
+
+static size_t arena_used(const edn_value_t* root) {
+    size_t used = 0;
+    if (root->arena) {
+        for (arena_block_t* block = root->arena->first; block; block = block->next) {
+            used += block->used;
+        }
+    }
+    return used;
+}
+
+static void measure(const char* name, const char* data, size_t size, int lookup) {
+    memset(&stats, 0, sizeof(stats));
+    edn_result_t r = edn_read(data, size);
+    if (r.error != EDN_OK) {
+        fprintf(stderr, "%s: %s\n", name, r.error_message);
+        exit(EXIT_FAILURE);
+    }
+    if (lookup && !edn_map_get_keyword(r.value, "k000000")) {
+        fprintf(stderr, "%s: key missing\n", name);
+        exit(EXIT_FAILURE);
+    }
+    printf("%-24s %8zu %6zu %10zu %10zu %10zu %10zu %8.2f\n", name, size, stats.calls,
+           stats.requested, stats.peak, stats.live, arena_used(r.value),
+           (double) stats.requested / size);
+    edn_free(r.value);
+    if (stats.live != 0) {
+        fprintf(stderr, "%s: %zu bytes still live after edn_free\n", name, stats.live);
+        exit(EXIT_FAILURE);
+    }
+}
+
+int main(void) {
+    const char* files[] = {"basic_10.edn",     "basic_1000.edn",     "basic_100000.edn",
+                           "ints_1400.edn",    "keywords_10000.edn", "strings_1000.edn",
+                           "nested_100000.edn"};
+    printf("EDN reader allocations per document (bytes)\n");
+    printf("%-24s %8s %6s %10s %10s %10s %10s %8s\n", "Input", "Bytes", "Calls", "Requested",
+           "Peak", "Retained", "Arena used", "Req/B");
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+        size_t size;
+        char* data = bench_read_file(files[i], &size);
+        measure(files[i], data, size, 0);
+        free(data);
+    }
+    const size_t counts[] = {16, 17, 256, 4096};
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        size_t size;
+        char* data = bench_make_map(counts[i], &size);
+        char name[48];
+        snprintf(name, sizeof(name), "map %zu", counts[i]);
+        measure(name, data, size, 0);
+        snprintf(name, sizeof(name), "map %zu + lookup", counts[i]);
+        measure(name, data, size, 1);
+        free(data);
+    }
+    return 0;
+}

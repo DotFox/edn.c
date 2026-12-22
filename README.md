@@ -615,7 +615,41 @@ EDN.C is designed for high performance with several optimizations:
 - String parsing: 15-50 ns per string
 - Identifier parsing: 10-25 ns per symbol/keyword
 
-See `bench/` directory for detailed benchmarking tools and results.
+### Benchmarks
+
+Run `make bench-baseline` from the repository root to measure all four workloads
+in sequence. For comparisons, use the same machine, compiler and feature flags.
+The individual targets are
+
+| Command | Measurement |
+|---|---|
+| `make bench-memory` | Heap requests and arena usage per document, including maps before and after the first lookup |
+| `make bench-lookup` | Nanoseconds per `edn_map_get_keyword()` call for 4, 16, 17, 256 and 4096 entries |
+| `make bench-writer` | Time and GiB/s of serialized output for compact, pretty and sorted EDN |
+| `make bench` | Parse time and input throughput with and without `edn_free()` |
+
+**Memory.** A separate build counts successful `malloc`, `calloc` and `realloc`
+calls made by the library. Requested bytes include each new allocation size
+in full. `Req/B` divides that total by input bytes. Peak is the maximum sum of
+live requests. Retained is the sum just before `edn_free()`. Arena used includes
+alignment padding and superseded collection storage within those blocks.
+These figures exclude the input buffer, allocator overhead and OS memory use.
+The benchmark fails if any tracked bytes remain after cleanup.
+
+**Lookup.** The first lookup uses a fresh map for every call and includes
+lazy index construction. Warm runs reuse one map for repeated last-key hits,
+a deterministic mix of hits or missing keys. Timing excludes parsing, key
+generation, result checks and cleanup. Each timed batch contains 16 first
+lookups or 256 warm lookups.
+
+**Writer.** Each case reuses a parsed tree. Buffer runs reuse a preallocated
+destination. The compact string run includes allocation and `free()`.
+The benchmark compares the two outputs before timing. Throughput uses the
+output length in bytes, excluding the NUL terminator.
+
+With CMake, enable `EDN_BUILD_BENCHMARKS` and run `bench_memory`,
+`bench_lookup`, `bench_writer` or `bench_integration` from the repository root
+so the programs can find `bench/data/`.
 
 ## Project Status
 

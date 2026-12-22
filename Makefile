@@ -192,6 +192,21 @@ check: test
 bench: bench/bench_integration
 	@./bench/bench_integration
 
+# Run serially even when the binaries are built with -j.
+.PHONY: bench-baseline
+bench-baseline: bench/bench_memory bench/bench_lookup bench/bench_writer bench/bench_integration
+	$(Q)for benchmark in $^; do ./$$benchmark || exit 1; done
+
+.PHONY: bench-memory bench-lookup bench-writer
+bench-memory: bench/bench_memory
+	@./$<
+
+bench-lookup: bench/bench_lookup
+	@./$<
+
+bench-writer: bench/bench_writer
+	@./$<
+
 # Run Clojure benchmarks (clojure.edn and fast-edn)
 .PHONY: bench-clj
 bench-clj:
@@ -219,6 +234,11 @@ bench-all: $(BENCH_BINS) bench-wasm
 # Build benchmarks only
 .PHONY: bench-build
 bench-build: $(BENCH_BINS)
+
+# Keep allocator instrumentation out of libedn and all timed benchmarks.
+bench/bench_memory: bench/bench_memory.c bench/bench_alloc.h bench/bench_data.h $(SRCS) $(HEADERS) .build-flags
+	@echo "  CC      $@"
+	$(Q)$(CC) $(CFLAGS) $(ARCH_FLAGS) $(INCLUDES) -include bench/bench_alloc.h $< $(SRCS) $(LDFLAGS) $(LDLIBS) -o $@
 
 bench/%: bench/%.c $(wildcard bench/*.h) $(LIB)
 	@echo "  CC      $@"
@@ -455,6 +475,10 @@ help:
 	@echo "  make tui              - Build TUI viewer (examples/edn_tui)"
 	@echo "  make examples         - Build all example programs"
 	@echo "  make bench            - Build and run quick benchmark (C integration)"
+	@echo "  make bench-baseline   - Run memory, lookup, writer and parser benchmarks"
+	@echo "  make bench-memory     - Measure reader allocations and arena usage"
+	@echo "  make bench-lookup     - Measure first and repeated keyword lookups"
+	@echo "  make bench-writer     - Measure serialization throughput"
 	@echo "  make bench-clj        - Run Clojure benchmarks (clojure.edn and fast-edn)"
 	@echo "  make bench-compare    - Run C and Clojure benchmarks for comparison"
 	@echo "  make bench-all        - Build and run all benchmarks (C + WASM)"

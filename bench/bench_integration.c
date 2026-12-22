@@ -9,88 +9,22 @@
 #include <string.h>
 
 #include "../include/edn.h"
+#include "bench_data.h"
 #include "bench_framework.h"
 
-/* Benchmark function that parses EDN and returns the value as closure */
 static void* bench_parse_only(const char* data, size_t size) {
-    edn_result_t result = edn_read(data, size);
-    if (result.error != EDN_OK) {
-        return NULL;
-    }
-    return result.value;
+    return edn_read(data, size).value;
 }
 
-/* After function that frees the parsed value */
 static void bench_free_value(void* closure) {
-    if (closure != NULL) {
-        edn_free((edn_value_t*) closure);
-    }
+    edn_free(closure);
 }
 
-/* Read entire file into memory */
-static char* read_file(const char* path, size_t* out_size) {
-    FILE* f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "Failed to open %s\n", path);
-        return NULL;
-    }
-
-    /* Get file size */
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    if (size < 0) {
-        fclose(f);
-        return NULL;
-    }
-
-    /* Allocate buffer */
-    char* buffer = malloc(size + 1);
-    if (!buffer) {
-        fclose(f);
-        return NULL;
-    }
-
-    /* Read file */
-    size_t read_size = fread(buffer, 1, size, f);
-    fclose(f);
-
-    if ((long) read_size != size) {
-        free(buffer);
-        return NULL;
-    }
-
-    buffer[size] = '\0';
-    *out_size = size;
-    return buffer;
-}
-
-/* Benchmark a single file with both parse-only and roundtrip modes */
-static void bench_file(const char* filename, const char* description, int mode) {
-    char path[256];
-    snprintf(path, sizeof(path), "bench/data/%s", filename);
-
+static void bench_file(const char* filename, const char* description, bool include_free) {
     size_t size;
-    char* data = read_file(path, &size);
-
-    if (!data) {
-        printf("%-40s FAILED (could not read file)\n", description);
-        return;
-    }
-
-    bench_result_t result;
-
-    if (mode == 0) {
-        /* Parse-only mode: measures pure parsing performance, cleanup is deferred (outside timing) */
-        result =
-            bench_run(description, data, size, 500, 1000, bench_parse_only, bench_free_value, 0);
-    } else {
-        /* Roundtrip mode: includes both parse and free in the timing */
-        result =
-            bench_run(description, data, size, 500, 1000, bench_parse_only, bench_free_value, 1);
-    }
-
+    char* data = bench_read_file(filename, &size);
+    bench_result_t result = bench_run(description, data, size, 500, 1000, bench_parse_only,
+                                      bench_free_value, include_free);
     bench_print_result(description, result);
     free(data);
 }
@@ -172,10 +106,9 @@ int main(void) {
     printf("Notes:\n");
     printf("  - Parse-only: Measures pure parsing performance (cleanup deferred)\n");
     printf("  - Roundtrip: Includes both parsing and memory cleanup\n");
-    printf("  - Each benchmark runs for minimum 500ms or 1000 iterations\n");
+    printf("  - Each benchmark runs for at least 500ms and 1000 iterations\n");
     printf("  - Warmup: 3 iterations before measurement\n");
-    printf("  - GB/s calculated as: (iterations × file_size) / time / 1024³\n");
-    printf("  - Difference shows memory allocator overhead\n");
+    printf("  - GiB/s calculated as: (iterations × file_size) / time / 1024³\n");
 
     return 0;
 }
