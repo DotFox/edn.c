@@ -3,8 +3,7 @@
 
 #include "edn_internal.h"
 
-edn_arena_t* edn_arena_create(void) {
-    edn_arena_t* arena = malloc(sizeof(edn_arena_t) + sizeof(arena_block_t) + ARENA_INITIAL_SIZE);
+static edn_arena_t* init_arena(edn_arena_t* arena, size_t capacity) {
     if (!arena) {
         return NULL;
     }
@@ -13,13 +12,55 @@ edn_arena_t* edn_arena_create(void) {
 
     block->next = NULL;
     block->used = 0;
-    block->capacity = ARENA_INITIAL_SIZE;
+    block->capacity = capacity;
 
     arena->current = block;
     arena->first = block;
     arena->next_block_size = ARENA_MEDIUM_SIZE; /* Grow to medium on next allocation */
     arena->retention_limit = 0;
 
+    return arena;
+}
+
+edn_arena_t* edn_arena_create(void) {
+    size_t size = sizeof(edn_arena_t) + sizeof(arena_block_t) + ARENA_INITIAL_SIZE;
+    return init_arena(malloc(size), ARENA_INITIAL_SIZE);
+}
+
+edn_arena_t* edn_arena_from_file(FILE* stream, const char** input, size_t* length) {
+    /* No pointers into the first block may escape until the last realloc.
+     * The parser can use the space left after the input for its values. */
+    const size_t header = sizeof(edn_arena_t) + sizeof(arena_block_t);
+    size_t capacity = ARENA_INITIAL_SIZE;
+    size_t used = 0;
+    edn_arena_t* arena = NULL;
+    for (;;) {
+        /* Probe one extra byte so an exact fit does not double the allocation. */
+        edn_arena_t* next = realloc(arena, header + capacity + 1);
+        if (!next) {
+            free(arena);
+            return NULL;
+        }
+        arena = next;
+        arena_block_t* block = (arena_block_t*) (arena + 1);
+        used += fread(block->data + used, 1, capacity + 1 - used, stream);
+        if (ferror(stream)) {
+            free(arena);
+            return NULL;
+        }
+        if (used <= capacity) {
+            break;
+        }
+        if (capacity > (PTRDIFF_MAX - header - 1) / 2) {
+            free(arena);
+            return NULL;
+        }
+        capacity *= 2;
+    }
+
+    init_arena(arena, capacity);
+    *input = used ? edn_arena_alloc(arena, used) : "";
+    *length = used;
     return arena;
 }
 

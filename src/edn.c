@@ -218,6 +218,51 @@ edn_result_t edn_read_with_options(const char* input, size_t length,
     return edn_parse(input, length, options, false, NULL);
 }
 
+static edn_result_t file_error(edn_error_t code, const char* message) {
+    edn_result_t result = {0};
+    result.error = code;
+    result.error_message = message;
+    return result;
+}
+
+edn_result_t edn_read_file(FILE* stream, const edn_parse_options_t* options) {
+    if (!stream) {
+        return file_error(EDN_ERROR_INVALID_ARGUMENT, "Input stream is NULL");
+    }
+
+    const char* input;
+    size_t length;
+    edn_arena_t* arena = edn_arena_from_file(stream, &input, &length);
+    if (!arena) {
+        if (ferror(stream)) {
+            return file_error(EDN_ERROR_IO_FAILURE, "Could not read input stream");
+        }
+        return file_error(EDN_ERROR_OUT_OF_MEMORY, "Out of memory reading input stream");
+    }
+
+    edn_result_t result = edn_parse(input, length, options, true, arena);
+    if (!result.value) {
+        edn_arena_destroy(arena);
+    }
+    return result;
+}
+
+edn_result_t edn_read_path(const char* path, const edn_parse_options_t* options) {
+    if (!path) {
+        return file_error(EDN_ERROR_INVALID_ARGUMENT, "Input path is NULL");
+    }
+    FILE* stream = fopen(path, "rb");
+    if (!stream) {
+        return file_error(EDN_ERROR_IO_FAILURE, "Could not open input file");
+    }
+    edn_result_t result = edn_read_file(stream, options);
+    if (fclose(stream) != 0 && result.error == EDN_OK) {
+        edn_free(result.value);
+        return file_error(EDN_ERROR_IO_FAILURE, "Could not close input file");
+    }
+    return result;
+}
+
 static edn_result_t context_parse(edn_context_t* context, const char* input, size_t length,
                                   const edn_parse_options_t* options, bool document) {
     if (!context || context->reading) {

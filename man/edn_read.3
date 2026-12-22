@@ -31,7 +31,7 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .nr HY 0
 .nh
 .SH Name
-edn_read \- read an EDN value from a buffer
+edn_read \- read an EDN value from a buffer or file
 .SH Synopsis
 .INDENT 0.0
 .INDENT 3.5
@@ -43,6 +43,9 @@ edn_result_t edn_read(const char *input, size_t length);
 edn_result_t edn_read_document(const char *input, size_t length);
 edn_result_t edn_read_with_options(const char *input, size_t length,
                                    const edn_parse_options_t *options);
+edn_result_t edn_read_file(FILE *stream, const edn_parse_options_t *options);
+edn_result_t edn_read_path(const char *path, const edn_parse_options_t *options);
+
 int edn_print_error(FILE *stream, const char *source,
                     const char *input, size_t length,
                     const edn_result_t *result);
@@ -87,6 +90,24 @@ see Examples\&.
 Use \fBedn_read_document()\fP to require exactly one value. Only whitespace,
 comments and complete \fB#_\fP discards may follow it. Empty input and input
 containing only discarded forms are errors.
+.SS Files and streams
+.sp
+\fBedn_read_path()\fP opens \fBpath\fP in binary mode and closes the file before
+returning, including on error. Use \fBedn_read_file()\fP for an open stream
+such as \fBstdin\fP\&. It reads from the current position through EOF without
+seeking. The caller owns the stream and may close it immediately after
+the call. Source offsets and line numbers start at the first byte read.
+.sp
+Both functions buffer the entire input in memory before parsing it.
+They require exactly one value, with the same rules as
+\fBedn_read_document()\fP\&. Pass \fBNULL\fP for default options. Empty input
+is an error even when \fBeof_value\fP is set.
+.sp
+On success, \fBedn_free(result.value)\fP releases both the input and the
+tree. On failure, the reader releases the input before returning. Pass
+\fBNULL\fP and 0 as the input and length to \fBedn_print_error()\fP to print
+the location and message. To include a source excerpt, keep your own
+buffer and use \fBedn_read_document()\fP\&.
 .SS Result
 .INDENT 0.0
 .INDENT 3.5
@@ -241,7 +262,10 @@ produces no output. A \fBNULL\fP stream or result returns
 .INDENT 0.0
 .TP
 .B \fBEDN_ERROR_INVALID_ARGUMENT\fP
-A context read was called with a \fBNULL\fP context.
+The context, file stream or path was \fBNULL\fP\&.
+.TP
+.B \fBEDN_ERROR_IO_FAILURE\fP
+Opening, reading or closing the input file failed.
 .TP
 .B \fBEDN_ERROR_INVALID_STATE\fP
 A custom reader tried to read recursively with the active context.
@@ -294,6 +318,34 @@ range covers the whole collection. Equality is described in
 The input nests deeper than \fBmax_depth\fP\&.
 .UNINDENT
 .SH Examples
+.sp
+Read one document from a file named on the command line or from standard
+input. For a configuration such as \fB{:port 8080}\fP, this prints \fB8080\fP\&.
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+#include <edn.h>
+#include <stdio.h>
+
+int main(int argc, char **argv)
+{
+    const char *path = argc > 1 ? argv[1] : NULL;
+    edn_result_t r = path ? edn_read_path(path, NULL)
+                          : edn_read_file(stdin, NULL);
+    if (r.error != EDN_OK) {
+        edn_print_error(stderr, path ? path : \(dq<stdin>\(dq, NULL, 0, &r);
+        return 1;
+    }
+
+    int64_t port = edn_get_int_or(r.value, \(dqport\(dq, 80);
+    edn_free(r.value);
+    printf(\(dq%lld\en\(dq, (long long) port);
+    return 0;
+}
+.EE
+.UNINDENT
+.UNINDENT
 .sp
 Report a mismatched delimiter in a configuration file.
 .INDENT 0.0

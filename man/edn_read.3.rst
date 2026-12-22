@@ -2,9 +2,9 @@
  edn_read
 ==========
 
------------------------------------
- read an EDN value from a buffer
------------------------------------
+-------------------------------------------
+ read an EDN value from a buffer or file
+-------------------------------------------
 
 :Manual section: 3
 :Manual group: EDN.C Manual
@@ -22,6 +22,9 @@ Synopsis
    edn_result_t edn_read_document(const char *input, size_t length);
    edn_result_t edn_read_with_options(const char *input, size_t length,
                                       const edn_parse_options_t *options);
+   edn_result_t edn_read_file(FILE *stream, const edn_parse_options_t *options);
+   edn_result_t edn_read_path(const char *path, const edn_parse_options_t *options);
+
    int edn_print_error(FILE *stream, const char *source,
                        const char *input, size_t length,
                        const edn_result_t *result);
@@ -63,6 +66,26 @@ see `Examples`_.
 Use ``edn_read_document()`` to require exactly one value. Only whitespace,
 comments and complete ``#_`` discards may follow it. Empty input and input
 containing only discarded forms are errors.
+
+Files and streams
+-----------------
+
+``edn_read_path()`` opens ``path`` in binary mode and closes the file before
+returning, including on error. Use ``edn_read_file()`` for an open stream
+such as ``stdin``. It reads from the current position through EOF without
+seeking. The caller owns the stream and may close it immediately after
+the call. Source offsets and line numbers start at the first byte read.
+
+Both functions buffer the entire input in memory before parsing it.
+They require exactly one value, with the same rules as
+``edn_read_document()``. Pass ``NULL`` for default options. Empty input
+is an error even when ``eof_value`` is set.
+
+On success, ``edn_free(result.value)`` releases both the input and the
+tree. On failure, the reader releases the input before returning. Pass
+``NULL`` and 0 as the input and length to ``edn_print_error()`` to print
+the location and message. To include a source excerpt, keep your own
+buffer and use ``edn_read_document()``.
 
 Result
 ------
@@ -222,7 +245,10 @@ Errors
 ======
 
 ``EDN_ERROR_INVALID_ARGUMENT``
-   A context read was called with a ``NULL`` context.
+   The context, file stream or path was ``NULL``.
+
+``EDN_ERROR_IO_FAILURE``
+   Opening, reading or closing the input file failed.
 
 ``EDN_ERROR_INVALID_STATE``
    A custom reader tried to read recursively with the active context.
@@ -276,6 +302,30 @@ Errors
 
 Examples
 ========
+
+Read one document from a file named on the command line or from standard
+input. For a configuration such as ``{:port 8080}``, this prints ``8080``.
+
+.. code-block:: c
+
+   #include <edn.h>
+   #include <stdio.h>
+
+   int main(int argc, char **argv)
+   {
+       const char *path = argc > 1 ? argv[1] : NULL;
+       edn_result_t r = path ? edn_read_path(path, NULL)
+                             : edn_read_file(stdin, NULL);
+       if (r.error != EDN_OK) {
+           edn_print_error(stderr, path ? path : "<stdin>", NULL, 0, &r);
+           return 1;
+       }
+
+       int64_t port = edn_get_int_or(r.value, "port", 80);
+       edn_free(r.value);
+       printf("%lld\n", (long long) port);
+       return 0;
+   }
 
 Report a mismatched delimiter in a configuration file.
 

@@ -27,7 +27,7 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "edn" "3" "2026-12-15" "edn.c 1.12.0" "EDN.C Manual"
+.TH "edn" "3" "2026-12-22" "edn.c 1.12.0" "EDN.C Manual"
 .nr HY 0
 .nh
 .SH Name
@@ -107,6 +107,7 @@ Clojure. It has three parts:
 .TP
 .B Reader
 \fBedn_read()\fP parses a UTF\-8 buffer into a tree of \fBedn_value_t\fP values.
+Use \fBedn_read_path()\fP for a filename or \fBedn_read_file()\fP for a stream.
 Accessor functions return the type of a value, its scalar contents and the
 elements of collections. The tree cannot be modified.
 .TP
@@ -123,17 +124,19 @@ The syntax accepted by the reader is described in \fBedn\fP(5).
 .SS Memory
 .sp
 Call \fBedn_free()\fP once on the root returned by \fBedn_read()\fP,
-\fBedn_read_document()\fP or \fBedn_read_with_options()\fP\&. A caller\-supplied EOF
-value keeps its original owner. Never free child values separately.
+\fBedn_read_document()\fP, \fBedn_read_with_options()\fP, \fBedn_read_file()\fP or
+\fBedn_read_path()\fP\&. A caller\-supplied EOF value keeps its original owner.
+Never free child values separately.
 .sp
 For repeated reads, \fBedn_context_read()\fP and \fBedn_context_read_document()\fP
 borrow memory from a reusable context. Its next read, reset or destruction
 invalidates the entire tree. See \fBedn_read\fP(3).
 .sp
-The reader does not copy its input. Strings are decoded from it on first
+File readers store the input in the tree\(aqs arena. Buffer readers borrow
+the caller\(aqs input for the lifetime of the tree. Keep that buffer alive
+and unchanged. Strings are decoded from the input on first
 access, and the names of symbols, keywords and tags as well as the digits of
-big numbers are returned as pointers into it. Keep the input buffer alive and
-unmodified for the lifetime of the tree. Use the lengths returned by
+big numbers are returned as pointers into it. Use the lengths returned by
 accessors. Views into the input can lack a final NUL byte, and a decoded
 string can contain embedded NUL bytes. Copy any data you need to keep
 after the tree expires.
@@ -274,11 +277,11 @@ Nesting deeper than the configured limit.
 The writer cannot serialize the value.
 .TP
 .B \fBEDN_ERROR_INVALID_ARGUMENT\fP
-An argument to a context read, \fBedn_print_error()\fP, the writer or the
-emitter was invalid.
+An argument to a context or file read, \fBedn_print_error()\fP, the writer
+or the emitter was invalid.
 .TP
 .B \fBEDN_ERROR_IO_FAILURE\fP
-Writing to a \fBFILE\fP failed.
+A file operation failed.
 .TP
 .B \fBEDN_ERROR_INVALID_STATE\fP
 A context read was called recursively, or emitter calls were out of order.

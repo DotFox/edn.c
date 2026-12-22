@@ -9,7 +9,7 @@
 :Manual section: 3
 :Manual group: EDN.C Manual
 :Version: edn.c
-:Date: 2026-12-15
+:Date: 2026-12-22
 
 Synopsis
 ========
@@ -74,6 +74,7 @@ Clojure. It has three parts:
 
 Reader
    ``edn_read()`` parses a UTF-8 buffer into a tree of ``edn_value_t`` values.
+   Use ``edn_read_path()`` for a filename or ``edn_read_file()`` for a stream.
    Accessor functions return the type of a value, its scalar contents and the
    elements of collections. The tree cannot be modified.
 
@@ -91,17 +92,19 @@ Memory
 ------
 
 Call ``edn_free()`` once on the root returned by ``edn_read()``,
-``edn_read_document()`` or ``edn_read_with_options()``. A caller-supplied EOF
-value keeps its original owner. Never free child values separately.
+``edn_read_document()``, ``edn_read_with_options()``, ``edn_read_file()`` or
+``edn_read_path()``. A caller-supplied EOF value keeps its original owner.
+Never free child values separately.
 
 For repeated reads, ``edn_context_read()`` and ``edn_context_read_document()``
 borrow memory from a reusable context. Its next read, reset or destruction
 invalidates the entire tree. See **edn_read**\ (3).
 
-The reader does not copy its input. Strings are decoded from it on first
+File readers store the input in the tree's arena. Buffer readers borrow
+the caller's input for the lifetime of the tree. Keep that buffer alive
+and unchanged. Strings are decoded from the input on first
 access, and the names of symbols, keywords and tags as well as the digits of
-big numbers are returned as pointers into it. Keep the input buffer alive and
-unmodified for the lifetime of the tree. Use the lengths returned by
+big numbers are returned as pointers into it. Use the lengths returned by
 accessors. Views into the input can lack a final NUL byte, and a decoded
 string can contain embedded NUL bytes. Copy any data you need to keep
 after the tree expires.
@@ -245,11 +248,11 @@ value, for example ``-EDN_ERROR_INVALID_ARGUMENT``, on failure.
    The writer cannot serialize the value.
 
 ``EDN_ERROR_INVALID_ARGUMENT``
-   An argument to a context read, ``edn_print_error()``, the writer or the
-   emitter was invalid.
+   An argument to a context or file read, ``edn_print_error()``, the writer
+   or the emitter was invalid.
 
 ``EDN_ERROR_IO_FAILURE``
-   Writing to a ``FILE`` failed.
+   A file operation failed.
 
 ``EDN_ERROR_INVALID_STATE``
    A context read was called recursively, or emitter calls were out of order.

@@ -884,6 +884,17 @@ EDN_API edn_result_t edn_read_with_options(const char* input, size_t length,
                                            const edn_parse_options_t* options);
 
 /**
+ * Read one complete document from the current stream position through EOF.
+ * The caller owns the stream and may close it immediately after the call.
+ * Pass NULL for default options. Empty input is an error even with eof_value.
+ * edn_free() on the root releases the tree and its input buffer.
+ */
+EDN_API edn_result_t edn_read_file(FILE* stream, const edn_parse_options_t* options);
+
+/** Open path in binary mode, read as with edn_read_file(), and close the file. */
+EDN_API edn_result_t edn_read_path(const char* path, const edn_parse_options_t* options);
+
+/**
  * A reusable reader for one document at a time. Creation returns NULL on
  * allocation failure. Do not use a context concurrently or recursively.
  */

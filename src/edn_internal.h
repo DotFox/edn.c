@@ -427,6 +427,7 @@ static inline void edn_leave_depth(edn_parser_t* parser) {
 }
 
 edn_arena_t* edn_arena_create(void);
+edn_arena_t* edn_arena_from_file(FILE* stream, const char** input, size_t* length);
 void edn_arena_destroy(edn_arena_t* arena);
 void* edn_arena_alloc(edn_arena_t* arena, size_t size);
 
