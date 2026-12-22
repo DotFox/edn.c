@@ -9,22 +9,9 @@
 #include "../src/edn_internal.h"
 #include "test_framework.h"
 
-/* Helper macro to initialize parser for testing */
-#define INIT_PARSER(parser, input_str)                                 \
-    do {                                                               \
-        (parser).input = (input_str);                                  \
-        (parser).current = (input_str);                                \
-        (parser).end = (input_str) + strlen(input_str);                \
-        (parser).depth = 0;                                            \
-        (parser).max_depth = EDN_DEFAULT_MAX_DEPTH;                    \
-        (parser).arena = edn_arena_create();                           \
-        (parser).error = EDN_OK;                                       \
-        (parser).error_message = NULL;                                 \
-        (parser).reader_registry = NULL;                               \
-        (parser).default_reader_mode = EDN_DEFAULT_READER_PASSTHROUGH; \
-        edn_collection_stack_init(&(parser));                          \
-        (parser).discard_mode = false;                                 \
-    } while (0)
+#define INIT_PARSER(parser, input_str)                                             \
+    (parser) = edn_parser_init((input_str), strlen(input_str), edn_arena_create(), \
+                               &(edn_collection_page_t) {0})
 
 /* Test: depth is 0 at initialization */
 TEST(depth_initial) {

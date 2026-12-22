@@ -314,6 +314,8 @@ static void stream_trim(edn_reader_t* r) {
         (arena->first->next && arena->retention_limit != budget)) {
         edn_context_set_retention_limit(r->scalars, budget);
         edn_context_reset(r->scalars);
+    } else {
+        arena->first->used = 0;
     }
 }
 
@@ -351,13 +353,31 @@ static bool stream_save(edn_reader_t* r, const char* data, size_t n) {
     return true;
 }
 
-static edn_error_position_t stream_position(edn_error_position_t start,
-                                            edn_error_position_t local) {
-    local.offset += start.offset;
-    if (local.line == 1)
-        local.column += start.column - 1;
-    local.line += start.line - 1;
-    return local;
+static edn_value_t* stream_scalar(edn_reader_t* r, const char* data, size_t n) {
+    edn_error_position_t start = r->start;
+    if (n >= 2 && data[0] == '#' && data[1] != '#') {
+        data++;
+        n--;
+        start.offset++;
+        start.column++;
+    }
+    edn_parser_t parser = edn_parser_init(data, n, r->scalars->arena, NULL);
+    char_dispatch_type_t kind = edn_char_type((unsigned char) data[0]);
+    edn_value_t* value =
+        kind == CHAR_TYPE_STRING ? edn_read_string(&parser) : edn_read_atom(&parser, kind);
+    if (parser.error) {
+        r->result.error = parser.error;
+        r->result.error_message = parser.error_message;
+        edn_parser_error_positions(&parser, start, &r->result);
+        return NULL;
+    }
+    if (!value || parser.current != parser.end) {
+        stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Invalid scalar token");
+        return NULL;
+    }
+    value->source_start = start.offset;
+    value->source_end = r->pos.offset;
+    return value;
 }
 
 static void stream_token(edn_reader_t* r, const char* data, size_t n) {
@@ -376,23 +396,9 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
             stream_size_error(r, data);
             return;
         }
-        edn_error_position_t start = r->start;
-        if (n >= 2 && data[0] == '#' && data[1] != '#') {
-            data++;
-            n--;
-            start.offset++;
-            start.column++;
-        }
-        edn_result_t result = edn_context_read_document(r->scalars, data, n, NULL);
-        if (result.error) {
-            r->result = result;
-            r->result.error_start = stream_position(start, result.error_start);
-            r->result.error_end = stream_position(start, result.error_end);
+        value = stream_scalar(r, data, n);
+        if (!value)
             return;
-        }
-        value = result.value;
-        value->source_start = start.offset;
-        value->source_end = r->pos.offset;
     }
     if (state == STREAM_TAG) {
         if (value && value->type != EDN_TYPE_SYMBOL) {

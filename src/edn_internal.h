@@ -369,14 +369,22 @@ typedef struct {
     /* Discard mode - when true, readers are not invoked */
     bool discard_mode;
     edn_collection_page_t* page;
-    edn_collection_page_t local_page;
 } edn_parser_t;
 
-static inline void edn_collection_stack_init(edn_parser_t* parser) {
-    parser->page = &parser->local_page;
-    parser->page->prev = NULL;
-    parser->page->next = NULL;
-    parser->page->used = 0;
+static inline edn_parser_t edn_parser_init(const char* input, size_t length, edn_arena_t* arena,
+                                           edn_collection_page_t* page) {
+    if (page) {
+        page->prev = NULL;
+        page->next = NULL;
+        page->used = 0;
+    }
+    return (edn_parser_t) {.input = input,
+                           .current = input,
+                           .end = input + length,
+                           .arena = arena,
+                           .max_depth = EDN_DEFAULT_MAX_DEPTH,
+                           .default_reader_mode = EDN_DEFAULT_READER_PASSTHROUGH,
+                           .page = page};
 }
 
 /**
@@ -711,6 +719,25 @@ edn_value_t* edn_read_identifier(edn_parser_t* parser);
 
 /* Symbolic value parsing function */
 edn_value_t* edn_read_symbolic_value(edn_parser_t* parser);
+
+/* Hash dispatch must have resolved '#' to a symbolic value. */
+static inline edn_value_t* edn_read_atom(edn_parser_t* parser, char_dispatch_type_t kind) {
+    switch (kind) {
+        case CHAR_TYPE_CHARACTER:
+            return edn_read_character(parser);
+        case CHAR_TYPE_HASH:
+            return edn_read_symbolic_value(parser);
+        case CHAR_TYPE_SIGN:
+            if (parser->end - parser->current < 2 || parser->current[1] < '0' ||
+                parser->current[1] > '9')
+                return edn_read_identifier(parser);
+            return edn_read_number(parser);
+        case CHAR_TYPE_DIGIT:
+            return edn_read_number(parser);
+        default:
+            return edn_read_identifier(parser);
+    }
+}
 
 /* Value equality and comparison functions */
 bool edn_value_equal(const edn_value_t* a, const edn_value_t* b);

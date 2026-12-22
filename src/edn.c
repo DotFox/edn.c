@@ -78,26 +78,13 @@ static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_
         length = strlen(input);
     }
 
-    edn_parser_t parser;
-    parser.input = input;
-    parser.current = input;
-    parser.end = input + length;
-    parser.depth = 0;
-    parser.max_depth = EDN_DEFAULT_MAX_DEPTH;
-    parser.arena = arena ? arena : edn_arena_create();
+    edn_collection_page_t page;
+    edn_parser_t parser = edn_parser_init(input, length, arena ? arena : edn_arena_create(), &page);
     if (!parser.arena) {
         result.error = EDN_ERROR_OUT_OF_MEMORY;
         result.error_message = "Out of memory allocating parser arena";
         return result;
     }
-    parser.error = EDN_OK;
-    parser.error_message = NULL;
-    parser.error_start = NULL;
-    parser.error_end = NULL;
-
-    /* Defaults */
-    parser.reader_registry = NULL;
-    parser.default_reader_mode = EDN_DEFAULT_READER_PASSTHROUGH;
 
     /* Honor caller-provided fields. struct_size lets us add fields later
      * without breaking older callers: we only read fields the caller's struct
@@ -118,9 +105,6 @@ static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_
             parser.max_depth = options->max_depth;
         }
     }
-
-    parser.discard_mode = false;
-    edn_collection_stack_init(&parser);
 
     bool reached_eof = false;
     result.value = edn_read_value_internal(&parser, &reached_eof);
@@ -280,10 +264,6 @@ bool edn_skip_whitespace(edn_parser_t* parser) {
     return parser->current < parser->end;
 }
 
-static inline bool is_digit(char c) {
-    return c >= '0' && c <= '9';
-}
-
 edn_value_t* edn_read_value(edn_parser_t* parser) {
     return edn_read_value_internal(parser, NULL);
 }
@@ -301,12 +281,10 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
     }
 
     unsigned char c = (unsigned char) *parser->current;
-    switch (edn_char_type(c)) {
+    char_dispatch_type_t kind = edn_char_type(c);
+    switch (kind) {
         case CHAR_TYPE_STRING:
             return edn_read_string(parser);
-
-        case CHAR_TYPE_CHARACTER:
-            return edn_read_character(parser);
 
         case CHAR_TYPE_LIST_OPEN:
             return edn_read_list(parser);
@@ -334,16 +312,6 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
             }
             return edn_read_tagged(parser);
 
-        case CHAR_TYPE_SIGN:
-            /* + or - requires lookahead to distinguish number from identifier */
-            if (parser->current + 1 < parser->end && is_digit(parser->current[1])) {
-                return edn_read_number(parser);
-            }
-            return edn_read_identifier(parser);
-
-        case CHAR_TYPE_DIGIT:
-            return edn_read_number(parser);
-
         case CHAR_TYPE_DELIMITER:
             /* Closing delimiters: ), ], } */
             if (parser->depth == 0) {
@@ -359,10 +327,8 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
             return edn_read_metadata(parser);
 #endif
 
-        case CHAR_TYPE_IDENTIFIER:
         default:
-            /* Default: identifier (symbol, keyword, nil, true, false) */
-            return edn_read_identifier(parser);
+            return edn_read_atom(parser, kind);
     }
 }
 
