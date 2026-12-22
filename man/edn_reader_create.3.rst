@@ -105,10 +105,14 @@ Callback actions
 Memory and validation
 =====================
 
-The reader retains space for nesting and for the largest visible token
-split across chunks. Skipping and ``#_`` scan for form boundaries without
-buffering scalar contents, converting numbers or checking escape syntax.
-The reader still checks balanced delimiters, complete strings, map parity,
+The reader validates scalars in discarded forms (``#_``) without delivering
+events for them. This includes discards before a pending
+``EDN_READER_SKIP_NEXT``. An explicit callback skip scans the skipped input,
+including any nested discards, without buffering scalars, converting
+numbers or checking escape syntax.
+
+The reader retains space for nesting and for the largest validated token
+split across chunks. It checks balanced delimiters, complete strings, map parity,
 prefix operands and the depth limit. The limit includes collections, tags,
 metadata and discards. A zero limit selects 1024.
 

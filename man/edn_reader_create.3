@@ -125,10 +125,14 @@ Stop immediately and return \fBEDN_ERROR_ABORTED\fP\&.
 .UNINDENT
 .SH Memory and validation
 .sp
-The reader retains space for nesting and for the largest visible token
-split across chunks. Skipping and \fB#_\fP scan for form boundaries without
-buffering scalar contents, converting numbers or checking escape syntax.
-The reader still checks balanced delimiters, complete strings, map parity,
+The reader validates scalars in discarded forms (\fB#_\fP) without delivering
+events for them. This includes discards before a pending
+\fBEDN_READER_SKIP_NEXT\fP\&. An explicit callback skip scans the skipped input,
+including any nested discards, without buffering scalars, converting
+numbers or checking escape syntax.
+.sp
+The reader retains space for nesting and for the largest validated token
+split across chunks. It checks balanced delimiters, complete strings, map parity,
 prefix operands and the depth limit. The limit includes collections, tags,
 metadata and discards. A zero limit selects 1024.
 .sp

@@ -31,8 +31,11 @@ typedef enum {
 #endif
 } stream_kind_t;
 
+typedef enum { STREAM_DELIVER, STREAM_VALIDATE, STREAM_SKIP } stream_mode_t;
+
 typedef struct {
     stream_kind_t kind;
+    stream_mode_t mode;
     edn_type_t type;
     edn_reader_action_t skip;
     bool needs_value, namespaced;
@@ -70,8 +73,9 @@ static void stream_error(edn_reader_t* r, edn_error_t code, const char* message)
     r->result.error_end = r->pos;
 }
 
-static bool stream_hidden(const edn_reader_t* r) {
-    return r->frames[r->top].skip != EDN_READER_CONTINUE;
+static stream_mode_t stream_mode(const edn_reader_t* r) {
+    const stream_frame_t* frame = &r->frames[r->top];
+    return frame->skip == EDN_READER_CONTINUE ? frame->mode : STREAM_SKIP;
 }
 
 static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
@@ -99,12 +103,15 @@ static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
         r->frames = frames;
         r->capacity = n;
     }
-    bool hidden = stream_hidden(r) || kind == FRAME_DISCARD;
+    stream_mode_t mode = stream_mode(r);
+    if (kind == FRAME_DISCARD) {
+        /* A discard before the next form falls outside a pending SKIP_NEXT. */
+        const stream_frame_t* parent = &r->frames[r->top];
+        if (parent->mode != STREAM_SKIP && parent->skip != EDN_READER_SKIP_REST)
+            mode = STREAM_VALIDATE;
+    }
     r->frames[++r->top] =
-        (stream_frame_t) {.kind = kind,
-                          .type = type,
-                          .start = r->start,
-                          .skip = hidden ? EDN_READER_SKIP_REST : EDN_READER_CONTINUE};
+        (stream_frame_t) {.kind = kind, .mode = mode, .type = type, .start = r->start};
     return true;
 }
 
@@ -137,7 +144,7 @@ static void stream_event(edn_reader_t* r, edn_event_kind_t kind, edn_type_t type
  * so a pending skip must survive any number of intervening discards. */
 static void stream_complete(edn_reader_t* r, edn_event_kind_t event, edn_type_t type,
                             const edn_value_t* value) {
-    bool hidden = stream_hidden(r);
+    bool hidden = stream_mode(r) != STREAM_DELIVER;
     for (;;) {
         stream_frame_t* frame = &r->frames[r->top];
         if (frame->kind == FRAME_DISCARD) {
@@ -177,7 +184,7 @@ static void stream_open(edn_reader_t* r, edn_type_t type) {
         r->namespace_start.line = 0;
     }
 #endif
-    if (!stream_hidden(r))
+    if (stream_mode(r) == STREAM_DELIVER)
         stream_event(r, EDN_EVENT_BEGIN, type, NULL, false);
     r->collections++;
 }
@@ -256,7 +263,7 @@ static void stream_close(edn_reader_t* r, char c) {
 }
 
 static bool stream_save(edn_reader_t* r, const char* data, size_t n) {
-    if (!n || stream_hidden(r))
+    if (!n || stream_mode(r) == STREAM_SKIP)
         return true;
     size_t needed = r->length + n;
     if (needed > r->allocated) {
@@ -290,7 +297,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     stream_state_t state = r->state;
     r->state = STREAM_IDLE;
     edn_value_t* value = NULL;
-    if (!stream_hidden(r)) {
+    if (stream_mode(r) != STREAM_SKIP) {
         if (r->length) {
             if (!stream_save(r, data, n))
                 return;
@@ -319,7 +326,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     if (state == STREAM_TAG) {
         if (value && value->type != EDN_TYPE_SYMBOL) {
             stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Tagged literal must be a symbol");
-        } else if (stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL) && value) {
+        } else if (stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL) && stream_mode(r) == STREAM_DELIVER) {
             stream_event(r, EDN_EVENT_TAG, value->type, value, false);
         }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
@@ -329,7 +336,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
                          "Namespaced map keyword cannot have a namespace");
         } else {
             r->namespace_start = r->start;
-            if (value)
+            if (stream_mode(r) == STREAM_DELIVER)
                 stream_event(r, EDN_EVENT_NAMESPACE, value->type, value, false);
         }
 #endif
@@ -417,7 +424,7 @@ static void stream_start(edn_reader_t* r, unsigned char c) {
             break;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
         case '^':
-            if (stream_push(r, FRAME_META, EDN_TYPE_NIL) && !stream_hidden(r))
+            if (stream_push(r, FRAME_META, EDN_TYPE_NIL) && stream_mode(r) == STREAM_DELIVER)
                 stream_event(r, EDN_EVENT_META, EDN_TYPE_NIL, NULL, false);
             break;
 #endif

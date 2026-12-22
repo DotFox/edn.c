@@ -199,6 +199,21 @@ TEST(structural_errors) {
     }
 }
 
+TEST(discard_validation) {
+    compare_error("[#_12abc 1]");
+    compare_error("[#_ [\"\\q\"] 1]");
+    compare_error("[#_ #tag \\bad 1]");
+    compare_error("[#_ #_12x 1 2]");
+    compare_error("[#_ #true 1 2]");
+    assert(read_bytes("[#_12x 1]", EDN_READER_SKIP_NEXT).error == EDN_ERROR_INVALID_NUMBER);
+    check_splits("[#_ #tag {:x 2} 3]", 0, 0, "0[ 13 0]");
+    check_splits("[[#_12x 1] 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");
+    check_splits("[#_12x 1]", 1, EDN_READER_SKIP_REST, "0[ 0]");
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    check_splits("#_ #:ns {:x ^:a [1/2]} 3", 0, 0, "03");
+#endif
+}
+
 TEST(errors) {
     assert(!edn_reader_create(NULL, NULL, 0));
     assert(edn_reader_feed(NULL, NULL, 0).error == EDN_ERROR_INVALID_ARGUMENT);
@@ -241,6 +256,7 @@ int main(void) {
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
     RUN_TEST(structural_errors);
+    RUN_TEST(discard_validation);
     RUN_TEST(errors);
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     RUN_TEST(clojure);
