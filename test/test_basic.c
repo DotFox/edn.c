@@ -54,7 +54,8 @@ TEST(read_document) {
     assert(r.error == EDN_ERROR_UNMATCHED_DELIMITER);
     assert(r.value == NULL);
 
-    const char* invalid[] = {NULL, "", "; empty", "#_1", "[", "1 2", "true #_", "[] #_[", "1 #_2 3"};
+    const char* invalid[] = {NULL,  "",        "; empty", "#_1",    "[",
+                             "1 2", "true #_", "[] #_[",  "1 #_2 3"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         r = edn_read_document(invalid[i], 0);
         assert(r.error != EDN_OK);
