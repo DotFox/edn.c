@@ -2,7 +2,7 @@
  * EDN.C - Identifier parsing (symbols and keywords)
  * 
  * Unified parser for symbols and keywords with optional namespaces.
- * SIMD-accelerated for identifiers >16 bytes, scalar for common short cases.
+ * SIMD-accelerated for long identifiers, scalar for common short cases.
  * Handles reserved words (nil, true, false) and namespace validation.
  */
 
@@ -39,66 +39,11 @@ typedef struct {
 static edn_identifier_scan_t scan_identifier(const char* ptr, const char* end) {
     edn_identifier_scan_t result = {0};
     const char* start = ptr;
-    const char* slash = NULL;
-    bool prev_was_colon = false;
-
-    size_t remaining = end - ptr;
-
-    if (remaining <= 16) {
-        while (ptr < end) {
-            unsigned char c = (unsigned char) *ptr;
-            if (is_identifier_end(c)) {
-                break;
-            }
-            if (c == ':') {
-                if (prev_was_colon) {
-                    result.valid = false;
-                    return result;
-                }
-                prev_was_colon = true;
-            } else {
-                prev_was_colon = false;
-            }
-            if (c == '/' && !slash) {
-                slash = ptr;
-            }
-            ptr++;
-        }
-    } else {
-        edn_identifier_scan_result_t simd_result = edn_simd_scan_identifier(ptr, end);
-        ptr = simd_result.end;
-        slash = simd_result.first_slash;
-
-        if (simd_result.has_adjacent_colons) {
-            result.valid = false;
-            return result;
-        }
-
-        /* Track if last character was a colon for continuation */
-        if (ptr > start && *(ptr - 1) == ':') {
-            prev_was_colon = true;
-        }
-
-        while (ptr < end) {
-            unsigned char c = (unsigned char) *ptr;
-            if (is_identifier_end(c)) {
-                break;
-            }
-            if (c == ':') {
-                if (prev_was_colon) {
-                    result.valid = false;
-                    return result;
-                }
-                prev_was_colon = true;
-            } else {
-                prev_was_colon = false;
-            }
-            if (c == '/' && !slash) {
-                slash = ptr;
-            }
-            ptr++;
-        }
-    }
+    edn_identifier_scan_result_t scan = edn_simd_scan_identifier(ptr, end);
+    if (scan.has_adjacent_colons)
+        return result;
+    ptr = scan.end;
+    const char* slash = scan.first_slash;
 
     if (ptr == start || (ptr < end && is_invalid_constituent((unsigned char) *ptr))) {
         result.valid = false;

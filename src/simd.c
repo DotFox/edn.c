@@ -440,43 +440,16 @@ const char* edn_simd_scan_digits(const char* ptr, const char* end) {
 
 #endif
 
-/* SIMD identifier scanner - finds first delimiter AND first slash */
-/* Delimiter detection now provided by identifier_internal.h lookup table */
-
-#if defined(__wasm__) && defined(__wasm_simd128__)
-
 edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const char* end) {
-    edn_identifier_scan_result_t result = {
-        .end = ptr, .first_slash = NULL, .has_adjacent_colons = false};
-
-    size_t remaining = end - ptr;
+    edn_identifier_scan_result_t result = {0};
     bool prev_was_colon = false;
 
-    if (remaining <= 8) {
-        while (ptr < end) {
-            char c = *ptr;
-            if (is_identifier_end(c)) {
-                result.end = ptr;
-                return result;
-            }
-            if (c == ':') {
-                if (prev_was_colon) {
-                    result.has_adjacent_colons = true;
-                }
-                prev_was_colon = true;
-            } else {
-                prev_was_colon = false;
-            }
-            if (c == '/' && !result.first_slash) {
-                result.first_slash = ptr;
-            }
-            ptr++;
-        }
-        result.end = ptr;
-        return result;
-    }
-
-    while (remaining >= 16) {
+#if (defined(__wasm__) && defined(__wasm_simd128__)) || defined(__aarch64__) || defined(_M_ARM64)
+    /* Only inspect whole blocks known to belong to the identifier. A potential
+     * delimiter leaves the block to the scalar loop, so later tokens cannot
+     * contribute a slash or adjacent colons. */
+    while (end - ptr >= 16) {
+#if defined(__wasm__) && defined(__wasm_simd128__)
         v128_t chunk = wasm_v128_load((const v128_t*) ptr);
 
         v128_t is_slash = wasm_i8x16_eq(chunk, wasm_i8x16_splat('/'));
@@ -515,162 +488,25 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         v128_t delim =
             wasm_v128_or(wasm_v128_or(delim_low, delim_mid1), wasm_v128_or(delim_mid2, delim_high));
 
-        int delim_mask = wasm_i8x16_bitmask(delim);
-        int slash_mask = wasm_i8x16_bitmask(is_slash);
-        int colon_mask = wasm_i8x16_bitmask(is_colon);
-
-        bool has_delim = (delim_mask != 0);
-        bool has_slash = (slash_mask != 0);
-        bool has_colon = (colon_mask != 0);
-
-        /* Check for adjacent colons using bit manipulation */
-        if (has_colon && !result.has_adjacent_colons) {
-            /* Check if prev_was_colon and first bit is colon */
-            if (prev_was_colon && (colon_mask & 1)) {
-                result.has_adjacent_colons = true;
-            }
-            /* Check for adjacent colons within the chunk: (mask & (mask >> 1)) != 0 */
-            if ((colon_mask & (colon_mask >> 1)) != 0) {
-                result.has_adjacent_colons = true;
-            }
-            /* Update prev_was_colon for next iteration */
-            prev_was_colon = (colon_mask & 0x8000) != 0;
-        } else if (!has_colon) {
-            prev_was_colon = false;
-        }
-
-        if (!has_delim && (!has_slash || result.first_slash)) {
-            ptr += 16;
-            remaining -= 16;
-            continue;
-        }
-
-        for (int i = 0; i < 16; i++) {
-            unsigned char c = (unsigned char) ptr[i];
-
-            if (c == '/' && !result.first_slash) {
-                result.first_slash = ptr + i;
-            }
-
-            if (is_identifier_end(c)) {
-                result.end = ptr + i;
-                return result;
-            }
-        }
-
-        ptr += 16;
-        remaining -= 16;
-    }
-
-    while (ptr < end) {
-        unsigned char c = (unsigned char) *ptr;
-
-        if (c == ':') {
-            if (prev_was_colon) {
-                result.has_adjacent_colons = true;
-            }
-            prev_was_colon = true;
-        } else {
-            prev_was_colon = false;
-        }
-
-        if (c == '/' && !result.first_slash) {
-            result.first_slash = ptr;
-        }
-
-        if (is_identifier_end(c)) {
-            result.end = ptr;
-            return result;
-        }
-
-        ptr++;
-    }
-
-    result.end = ptr;
-    return result;
-}
-
-#elif defined(__aarch64__) || defined(_M_ARM64)
-
-edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const char* end) {
-    edn_identifier_scan_result_t result = {
-        .end = ptr, .first_slash = NULL, .has_adjacent_colons = false};
-
-    size_t remaining = end - ptr;
-    bool prev_was_colon = false;
-
-    /* Fast path for short identifiers (common case: :id, :name, :type, etc.)
-     * If total remaining input is ≤8 bytes, use scalar (no SIMD overhead)
-     * This handles: end of buffer, short keywords
-     */
-    if (remaining <= 8) {
-        while (ptr < end) {
-            char c = *ptr;
-            if (is_identifier_end(c)) {
-                result.end = ptr;
-                return result;
-            }
-            if (c == ':') {
-                if (prev_was_colon) {
-                    result.has_adjacent_colons = true;
-                }
-                prev_was_colon = true;
-            } else {
-                prev_was_colon = false;
-            }
-            if (c == '/' && !result.first_slash) {
-                result.first_slash = ptr;
-            }
-            ptr++;
-        }
-        result.end = ptr;
-        return result;
-    }
-
-    /* NEON: Process 16 bytes at a time for longer identifiers
-     * 
-     * Optimization strategy:
-     * 1. Use range checks to quickly eliminate most valid identifier chars
-     * 2. Only check specific delimiters if we're in the delimiter range
-     * 3. Use vectorized operations to minimize branches
-     */
-    while (remaining >= 16) {
+        if (wasm_v128_any_true(delim))
+            break;
+        unsigned slash_mask = wasm_i8x16_bitmask(is_slash);
+        unsigned colon_mask = wasm_i8x16_bitmask(is_colon);
+#else
         uint8x16_t chunk = vld1q_u8((const uint8_t*) ptr);
 
-        /* Check for slash (namespace separator) - always needed */
         uint8x16_t is_slash = vceqq_u8(chunk, vdupq_n_u8('/'));
 
-        /* Check for colon (for adjacent colon detection) */
         uint8x16_t is_colon = vceqq_u8(chunk, vdupq_n_u8(':'));
 
-        /* Most identifier chars are alphanumeric or symbols in valid ranges.
-         * Delimiters cluster in specific ASCII ranges:
-         * - Control chars: 0x00-0x1F (especially \t=0x09, \n=0x0A, \r=0x0D)
-         * - Structural: space=0x20, "=0x22, (=0x28, )=0x29, ,=0x2C
-         * - Brackets: [=0x5B, \=0x5C, ]=0x5D, ^=0x5E
-         * - Braces: {=0x7B, }=0x7D
-         * - Other: ;=0x3B, @=0x40, `=0x60, ~=0x7E
-         *
-         * The mask must cover every byte where is_identifier_end() is true;
-         * extra bytes only cost a trip through the slow path below.
-         * 
-         * Fast path: Check if ALL bytes are in "definitely valid" range
-         * Most common valid chars: A-Z (0x41-0x5A), a-z (0x61-0x7A), 0-9 (0x30-0x39)
-         * Plus common symbols: -, _, ., !, *, +, =, <, >, ?, $, %, &, |
-         */
-
-        /* Check for common delimiters using range comparisons */
-        /* Control chars: < 0x20 (catches tab, newline, CR) */
         uint8x16_t is_control = vcltq_u8(chunk, vdupq_n_u8(0x20));
 
-        /* Structural delimiters in 0x20-0x2F range */
         uint8x16_t is_space = vceqq_u8(chunk, vdupq_n_u8(' '));
         uint8x16_t is_quote = vceqq_u8(chunk, vdupq_n_u8('"'));
         uint8x16_t is_lparen = vceqq_u8(chunk, vdupq_n_u8('('));
         uint8x16_t is_rparen = vceqq_u8(chunk, vdupq_n_u8(')'));
         uint8x16_t is_comma = vceqq_u8(chunk, vdupq_n_u8(','));
 
-        /* Other structural delimiters */
         uint8x16_t is_semi = vceqq_u8(chunk, vdupq_n_u8(';'));
         uint8x16_t is_at = vceqq_u8(chunk, vdupq_n_u8('@'));
         uint8x16_t is_lbracket = vceqq_u8(chunk, vdupq_n_u8('['));
@@ -682,8 +518,6 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         uint8x16_t is_rbrace = vceqq_u8(chunk, vdupq_n_u8('}'));
         uint8x16_t is_tilde = vceqq_u8(chunk, vdupq_n_u8('~'));
 
-        /* Combine all delimiter checks efficiently
-         * Group by OR operations to reduce instruction count */
         uint8x16_t delim_low = vorrq_u8(vorrq_u8(is_control, is_space), is_quote);
 
         uint8x16_t delim_mid1 =
@@ -695,129 +529,31 @@ edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const cha
         uint8x16_t delim_high = vorrq_u8(vorrq_u8(is_caret, is_backtick),
                                          vorrq_u8(vorrq_u8(is_lbrace, is_rbrace), is_tilde));
 
-        /* Final combination */
         uint8x16_t delim =
             vorrq_u8(vorrq_u8(delim_low, delim_mid1), vorrq_u8(delim_mid2, delim_high));
 
-        /* Convert to bitmasks for quick testing */
-        uint64x2_t delim_64 = vreinterpretq_u64_u8(delim);
-        uint64x2_t slash_64 = vreinterpretq_u64_u8(is_slash);
-
-        uint64_t delim_low_bits = vgetq_lane_u64(delim_64, 0);
-        uint64_t delim_high_bits = vgetq_lane_u64(delim_64, 1);
-        uint64_t slash_low_bits = vgetq_lane_u64(slash_64, 0);
-        uint64_t slash_high_bits = vgetq_lane_u64(slash_64, 1);
-
-        bool has_delim = (delim_low_bits || delim_high_bits);
-        bool has_slash = (slash_low_bits || slash_high_bits);
-
-        /* Check for adjacent colons using bitmask */
-        uint16_t colon_mask = edn_neon_movemask_u8(is_colon);
-        bool has_colon = (colon_mask != 0);
-
-        if (has_colon && !result.has_adjacent_colons) {
-            /* Check if prev_was_colon and first bit is colon */
-            if (prev_was_colon && (colon_mask & 1)) {
-                result.has_adjacent_colons = true;
-            }
-            /* Check for adjacent colons within the chunk: (mask & (mask >> 1)) != 0 */
-            if ((colon_mask & (colon_mask >> 1)) != 0) {
-                result.has_adjacent_colons = true;
-            }
-            /* Update prev_was_colon for next iteration */
-            prev_was_colon = (colon_mask & 0x8000) != 0;
-        } else if (!has_colon) {
-            prev_was_colon = false;
-        }
-
-        /* Fast path: no delimiters or slashes in this chunk */
-        if (!has_delim && (!has_slash || result.first_slash)) {
-            ptr += 16;
-            remaining -= 16;
-            continue;
-        }
-
-        /* Slow path: found delimiter or slash, find exact position */
-        for (int i = 0; i < 16; i++) {
-            unsigned char c = (unsigned char) ptr[i];
-
-            /* Check for first slash (only if we haven't found one) */
-            if (c == '/' && !result.first_slash) {
-                result.first_slash = ptr + i;
-            }
-
-            /* Check for delimiter (ends identifier) using lookup table */
-            if (is_identifier_end(c)) {
-                result.end = ptr + i;
-                return result;
-            }
-        }
-
-        ptr += 16;
-        remaining -= 16;
-    }
-
-    /* Scalar tail: process remaining bytes (0-15) */
-    while (ptr < end) {
-        unsigned char c = (unsigned char) *ptr;
-
-        if (c == ':') {
-            if (prev_was_colon) {
-                result.has_adjacent_colons = true;
-            }
-            prev_was_colon = true;
-        } else {
-            prev_was_colon = false;
-        }
-
-        /* Check for first slash */
-        if (c == '/' && !result.first_slash) {
-            result.first_slash = ptr;
-        }
-
-        /* Check for delimiter using lookup table */
-        if (is_identifier_end(c)) {
-            result.end = ptr;
-            return result;
-        }
-
-        ptr++;
-    }
-
-    result.end = ptr;
-    return result;
-}
-
-#else
-
-/* Scalar fallback */
-edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const char* end) {
-    edn_identifier_scan_result_t result = {
-        .end = ptr, .first_slash = NULL, .has_adjacent_colons = false};
-    bool prev_was_colon = false;
-
-    while (ptr < end) {
-        char c = *ptr;
-        if (is_identifier_end(c)) {
-            result.end = ptr;
-            return result;
-        }
-        if (c == ':') {
-            if (prev_was_colon) {
-                result.has_adjacent_colons = true;
-            }
-            prev_was_colon = true;
-        } else {
-            prev_was_colon = false;
-        }
-        if (c == '/' && !result.first_slash) {
-            result.first_slash = ptr;
-        }
-        ptr++;
-    }
-
-    result.end = ptr;
-    return result;
-}
-
+        if (vmaxvq_u8(delim))
+            break;
+        unsigned slash_mask = edn_neon_movemask_u8(is_slash);
+        unsigned colon_mask = edn_neon_movemask_u8(is_colon);
 #endif
+        if (!result.first_slash && slash_mask)
+            result.first_slash = ptr + CTZ(slash_mask);
+        if ((prev_was_colon && (colon_mask & 1)) || (colon_mask & (colon_mask >> 1)))
+            result.has_adjacent_colons = true;
+        prev_was_colon = (colon_mask & 0x8000) != 0;
+        ptr += 16;
+    }
+#endif
+
+    while (ptr < end && !is_identifier_end((unsigned char) *ptr)) {
+        if (prev_was_colon && *ptr == ':')
+            result.has_adjacent_colons = true;
+        prev_was_colon = *ptr == ':';
+        if (*ptr == '/' && !result.first_slash)
+            result.first_slash = ptr;
+        ptr++;
+    }
+    result.end = ptr;
+    return result;
+}

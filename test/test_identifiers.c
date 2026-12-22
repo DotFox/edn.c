@@ -337,6 +337,31 @@ TEST(invalid_keyword_slash_at_end) {
     assert(result.value == NULL);
 }
 
+TEST(identifier_colons_at_block_boundaries) {
+    char input[96];
+    for (int length = 1; length <= 32; length++) {
+        memset(input, 'x', length);
+        strcpy(input + length, " \"::1234567890123456\"");
+        edn_result_t r = edn_read(input, 0);
+        assert(r.error == EDN_OK);
+        size_t end;
+        assert(edn_source_position(r.value, NULL, &end));
+        assert_uint_eq(end, length);
+        edn_free(r.value);
+
+        strcpy(input + length, "; :: comment with a slash /\n");
+        r = edn_read_document(input, 0);
+        assert(r.error == EDN_OK);
+        assert(edn_source_position(r.value, NULL, &end));
+        assert_uint_eq(end, length);
+        edn_free(r.value);
+
+        strcpy(input + length, "::1234567890123456 ");
+        r = edn_read_document(input, 0);
+        assert(r.error == EDN_ERROR_INVALID_SYNTAX);
+    }
+}
+
 TEST(invalid_duplicate_colon_at_the_beginning) {
     edn_result_t result = edn_read("::foo", 0);
     assert(result.error != EDN_OK);
@@ -392,6 +417,7 @@ int main(void) {
     RUN_TEST(invalid_colon_slash);
     RUN_TEST(invalid_colon_slash_name);
     RUN_TEST(invalid_keyword_slash_at_end);
+    RUN_TEST(identifier_colons_at_block_boundaries);
     RUN_TEST(invalid_duplicate_colon_at_the_beginning);
     RUN_TEST(invalid_duplicate_colon_in_the_middle);
     RUN_TEST(invalid_duplicate_colon_at_the_end);
