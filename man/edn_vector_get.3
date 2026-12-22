@@ -113,10 +113,11 @@ Looks up the keyword with namespace \fBns\fP and name \fBname\fP\&. For example,
 Looks up the string key whose decoded contents equal \fBkey\fP\&.
 .UNINDENT
 .sp
-Collections with up to 16 elements are searched linearly. For larger ones a
-hash index is built on the first lookup and kept in the tree. Collections
-that contain external values are always searched linearly, and so is
-\fBedn_map_get_string_key()\fP\&.
+Collections with up to 16 elements are searched linearly. Larger maps and
+sets reuse the hash index built during duplicate detection when possible.
+Lookups use a linear scan if the keys or set elements contain external
+values or if the index cannot be allocated. \fBedn_map_get_string_key()\fP
+always uses a linear scan.
 .SS Equality
 .sp
 Lookups, and the reader when it checks sets and maps for duplicates, compare

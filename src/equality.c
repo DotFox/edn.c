@@ -16,14 +16,7 @@
 static bool edn_value_equal_internal(const edn_value_t* a, const edn_value_t* b, int depth);
 static uint64_t edn_value_hash_internal(const edn_value_t* value);
 
-struct edn_collection_index {
-    size_t capacity;
-    size_t* slots;
-};
-
-static edn_collection_index_t edn_unindexed_collection = {0};
-
-static bool edn_value_can_index(const edn_value_t* value, int depth) {
+bool edn_value_can_index(const edn_value_t* value, int depth) {
     if (value == NULL || depth >= MAX_RECURSION_DEPTH) {
         return false;
     }
@@ -54,62 +47,25 @@ static bool edn_value_can_index(const edn_value_t* value, int depth) {
     }
 }
 
-static edn_collection_index_t* edn_collection_build_index(const edn_value_t* collection,
-                                                          edn_value_t* const* keys, size_t count) {
-    if (count > SIZE_MAX / 2) {
-        return &edn_unindexed_collection;
-    }
-    size_t capacity = 32;
-    while (capacity < count * 2) {
-        if (capacity > SIZE_MAX / 2) {
-            return &edn_unindexed_collection;
-        }
-        capacity *= 2;
-    }
-    if (capacity > (SIZE_MAX - sizeof(edn_collection_index_t)) / sizeof(size_t)) {
-        return &edn_unindexed_collection;
-    }
-    for (size_t i = 0; i < count; i++) {
-        if (!edn_value_can_index(keys[i], 0)) {
-            return &edn_unindexed_collection;
-        }
-    }
-    edn_collection_index_t* index =
-        edn_arena_alloc(collection->arena, sizeof(*index) + capacity * sizeof(size_t));
-    if (index == NULL) {
-        return &edn_unindexed_collection;
-    }
-    index->capacity = capacity;
-    index->slots = (size_t*) (index + 1);
-    memset(index->slots, 0, capacity * sizeof(size_t));
-    for (size_t i = 0; i < count; i++) {
-        size_t slot = edn_value_hash(keys[i]) & (capacity - 1);
-        while (index->slots[slot] != 0) {
-            slot = (slot + 1) & (capacity - 1);
-        }
-        index->slots[slot] = i + 1;
-    }
-    return index;
-}
-
 static size_t edn_collection_find_internal(const edn_value_t* collection, const edn_value_t* key,
                                            int depth) {
     bool is_map = collection->type == EDN_TYPE_MAP;
     size_t count = is_map ? collection->as.map.count : collection->as.set.count;
     edn_value_t* const* keys = is_map ? collection->as.map.keys : collection->as.set.elements;
-    if (count > 16 && collection->arena != NULL) {
+    if (count > EDN_LINEAR_THRESHOLD && collection->arena != NULL) {
         edn_value_t* mutable_collection = (edn_value_t*) collection;
         edn_collection_index_t** cache =
             is_map ? &mutable_collection->as.map.index : &mutable_collection->as.set.index;
         if (*cache == NULL) {
-            *cache = edn_collection_build_index(collection, keys, count);
+            *cache = edn_build_index(collection->arena, keys, count, NULL);
         }
         edn_collection_index_t* index = *cache;
         if (index->capacity != 0 && edn_value_can_index(key, 0)) {
             uint64_t hash = edn_value_hash(key);
             size_t slot = hash & (index->capacity - 1);
-            while (index->slots[slot] != 0) {
-                size_t i = index->slots[slot] - 1;
+            size_t position;
+            while ((position = edn_index_slot(index, count, slot)) != 0) {
+                size_t i = position - 1;
                 if (edn_value_hash(keys[i]) == hash &&
                     edn_value_equal_internal(keys[i], key, depth)) {
                     return i;

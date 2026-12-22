@@ -254,8 +254,7 @@ edn_value_t* edn_read_set(edn_parser_t* parser) {
     parser->current++;
     edn_leave_depth(parser);
     edn_value_t* value = finish_collection(parser, count, EDN_TYPE_SET, value_start);
-    if (value && value->as.set.count > 1 &&
-        edn_has_duplicates(value->as.set.elements, value->as.set.count)) {
+    if (value && count > 1 && edn_collection_has_duplicates(value)) {
         edn_parser_set_error(parser, EDN_ERROR_DUPLICATE_ELEMENT, "Set contains duplicate elements",
                              value_start, parser->current);
         return NULL;
@@ -412,8 +411,7 @@ static edn_value_t* edn_read_map_internal(edn_parser_t* parser, const char* valu
     parser->current++;
     edn_leave_depth(parser);
     edn_value_t* result = finish_collection(parser, count, EDN_TYPE_MAP, value_start);
-    if (result && result->as.map.count > 1 &&
-        edn_has_duplicates(result->as.map.keys, result->as.map.count)) {
+    if (result && count > 1 && edn_collection_has_duplicates(result)) {
         edn_parser_set_error(parser, EDN_ERROR_DUPLICATE_KEY,
                              ns_name != NULL ? "Namespaced map contains duplicate keys"
                                              : "Map contains duplicate keys",

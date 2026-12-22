@@ -93,10 +93,11 @@ Three functions look up common kinds of map keys without a key value:
 ``edn_map_get_string_key()``
    Looks up the string key whose decoded contents equal ``key``.
 
-Collections with up to 16 elements are searched linearly. For larger ones a
-hash index is built on the first lookup and kept in the tree. Collections
-that contain external values are always searched linearly, and so is
-``edn_map_get_string_key()``.
+Collections with up to 16 elements are searched linearly. Larger maps and
+sets reuse the hash index built during duplicate detection when possible.
+Lookups use a linear scan if the keys or set elements contain external
+values or if the index cannot be allocated. ``edn_map_get_string_key()``
+always uses a linear scan.
 
 Equality
 --------

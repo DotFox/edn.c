@@ -18,7 +18,7 @@ EDN.C is a high-performance, zero-copy EDN (Extensible Data Notation) parser wri
 - **Zero-copy**: Minimize allocations by referencing input buffer where safe
 - **Lazy decoding**: Defer expensive operations (string unescaping) until accessed
 - **Arena allocation**: Allocate values in blocks and release the whole tree with one call
-- **Efficient data structures**: Contiguous arrays with lazy indexes for large maps and sets
+- **Efficient data structures**: Contiguous arrays with reusable indexes for large maps and sets
 
 **Results**: 1-30 ns per operation on modern hardware (Apple M1).
 
@@ -251,8 +251,11 @@ number of pending items during a parse.
 
 Lists, vectors and sets preserve input order in a contiguous array. Maps
 store keys and values in parallel arrays. The reader checks maps and sets
-for duplicates during parsing. Lookups can build a hash index lazily for
-collections with more than 16 entries, leaving iteration order unchanged.
+for duplicates during parsing. For more than 16 entries it retains the duplicate detection table in the
+arena for subsequent lookups. Each slot stores a one-based position in the
+original array, using 16 bits for up to 65,535 entries and `size_t` beyond
+that. Keys containing external values use linear lookups because their
+equality rules can change.
 
 See `src/collection.c`, `src/uniqueness.c` and `src/equality.c`.
 

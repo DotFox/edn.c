@@ -521,9 +521,52 @@ TEST(hash_large_keywords_with_duplicate) {
 #undef LARGE_SIZE
 }
 
+TEST(reuse_collection_index) {
+    edn_result_t map = edn_read("{:a 1 :b 2 :c 3 :d 4 :e 5 :f 6 :g 7 :h 8 :i 9 :j 10 :k 11 "
+                                ":l 12 :m 13 :n 14 :o 15 :p 16 :q 17}",
+                                0);
+    edn_result_t set = edn_read("#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 (16)}", 0);
+    edn_result_t key = edn_read("[16]", 0);
+    assert(map.value && set.value && key.value);
+    edn_collection_index_t* map_index = map.value->as.map.index;
+    edn_collection_index_t* set_index = set.value->as.set.index;
+    assert(map_index && map_index->capacity > 0);
+    assert(set_index && set_index->capacity > 0);
+    assert_ptr_eq(edn_map_get_keyword(map.value, "q"), edn_map_get_value(map.value, 16));
+    assert(!edn_map_get_keyword(map.value, "missing"));
+    assert(edn_set_contains(set.value, key.value));
+    assert_ptr_eq(map_index, map.value->as.map.index);
+    assert_ptr_eq(set_index, set.value->as.set.index);
+    edn_free(key.value);
+    edn_free(set.value);
+    edn_free(map.value);
+}
+
+TEST(large_index_positions) {
+    size_t capacity = 6 * 65536 + 4;
+    char* data = malloc(capacity);
+    assert(data);
+    size_t used = 2;
+    memcpy(data, "#{", 2);
+    for (size_t i = 0; i < 65536; i++) {
+        used += snprintf(data + used, capacity - used, "%zu ", i);
+        assert(used < capacity - 1);
+    }
+    data[used++] = '}';
+    edn_result_t set = edn_read(data, used);
+    assert(set.error == EDN_OK);
+    edn_result_t key = edn_read("65535", 0);
+    assert(edn_set_contains(set.value, key.value));
+    edn_free(key.value);
+    edn_free(set.value);
+    free(data);
+}
+
 int main(void) {
     printf("Running uniqueness tests...\n");
 
+    RUN_TEST(reuse_collection_index);
+    RUN_TEST(large_index_positions);
     RUN_TEST(no_duplicates_empty);
     RUN_TEST(no_duplicates_single);
     RUN_TEST(no_duplicates_small_unique);

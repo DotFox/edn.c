@@ -205,7 +205,18 @@ typedef struct {
     edn_value_t* value;
 } edn_map_entry_t;
 
-typedef struct edn_collection_index edn_collection_index_t;
+enum { EDN_LINEAR_THRESHOLD = 16 };
+
+typedef struct {
+    size_t capacity;
+} edn_collection_index_t;
+
+/* Slots hold one-based positions so zero can mark an empty slot. */
+static inline size_t edn_index_slot(const edn_collection_index_t* index, size_t count,
+                                    size_t slot) {
+    return count <= UINT16_MAX ? ((const uint16_t*) (index + 1))[slot]
+                               : ((const size_t*) (index + 1))[slot];
+}
 
 /* Internal value structure */
 struct edn_value {
@@ -604,6 +615,10 @@ size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key
 
 /* Uniqueness checking (for sets and maps) */
 bool edn_has_duplicates(edn_value_t** elements, size_t count);
+bool edn_collection_has_duplicates(edn_value_t* collection);
+bool edn_value_can_index(const edn_value_t* value, int depth);
+edn_collection_index_t* edn_build_index(edn_arena_t* arena, edn_value_t* const* keys, size_t count,
+                                        bool* duplicate);
 
 /* Collection parsers */
 edn_value_t* edn_read_list(edn_parser_t* parser);
