@@ -125,11 +125,11 @@ edn_collection_index_t* edn_build_index(edn_arena_t* arena, edn_value_t* const* 
     index->capacity = capacity;
     memset(index + 1, 0, capacity * width);
     for (size_t i = 0; i < count; i++) {
-        uint64_t hash = edn_value_hash(keys[i]);
+        uint32_t hash = edn_index_hash(keys[i]);
         size_t slot = hash & (capacity - 1);
         size_t position;
         while ((position = edn_index_slot(index, count, slot)) != 0) {
-            if (duplicate && edn_value_hash(keys[position - 1]) == hash &&
+            if (duplicate && edn_index_hash(keys[position - 1]) == hash &&
                 edn_value_equal(keys[position - 1], keys[i])) {
                 *duplicate = true;
                 return index;

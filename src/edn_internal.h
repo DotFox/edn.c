@@ -221,7 +221,7 @@ static inline size_t edn_index_slot(const edn_collection_index_t* index, size_t 
 /* Internal value structure */
 struct edn_value {
     edn_type_t type;
-    uint64_t cached_hash; /* Cached hash value (0 = not computed yet) */
+    uint32_t cached_hash; /* Index fingerprint, zero until computed. */
     size_t source_start;  /* Byte offset where this value started in input */
     size_t source_end;    /* Byte offset where this value ended in input */
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
@@ -611,6 +611,14 @@ edn_value_t* edn_read_symbolic_value(edn_parser_t* parser);
 bool edn_value_equal(const edn_value_t* a, const edn_value_t* b);
 int edn_value_compare(const void* a, const void* b);
 uint64_t edn_value_hash(const edn_value_t* value);
+
+static inline uint32_t edn_index_hash(const edn_value_t* value) {
+    if (!value->cached_hash) {
+        edn_value_hash(value);
+    }
+    return value->cached_hash;
+}
+
 size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key);
 
 /* Uniqueness checking (for sets and maps) */

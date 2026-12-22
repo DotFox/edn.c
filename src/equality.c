@@ -61,12 +61,12 @@ static size_t edn_collection_find_internal(const edn_value_t* collection, const 
         }
         edn_collection_index_t* index = *cache;
         if (index->capacity != 0 && edn_value_can_index(key, 0)) {
-            uint64_t hash = edn_value_hash(key);
+            uint32_t hash = edn_index_hash(key);
             size_t slot = hash & (index->capacity - 1);
             size_t position;
             while ((position = edn_index_slot(index, count, slot)) != 0) {
                 size_t i = position - 1;
-                if (edn_value_hash(keys[i]) == hash &&
+                if (edn_index_hash(keys[i]) == hash &&
                     edn_value_equal_internal(keys[i], key, depth)) {
                     return i;
                 }
@@ -106,19 +106,6 @@ size_t edn_collection_find(const edn_value_t* collection, const edn_value_t* key
  */
 bool edn_value_equal(const edn_value_t* a, const edn_value_t* b) {
     return edn_value_equal_internal(a, b, 0);
-}
-
-/**
- * Get or compute hash for a value (with caching).
- * 
- * Hash value 0 is reserved as "not computed", so actual hash of 0 maps to 1.
- */
-static inline uint64_t edn_value_get_hash(edn_value_t* value) {
-    if (value->cached_hash == 0) {
-        uint64_t hash = edn_value_hash_internal(value);
-        value->cached_hash = (hash == 0) ? 1 : hash;
-    }
-    return value->cached_hash;
 }
 
 static bool edn_value_equal_internal(const edn_value_t* a, const edn_value_t* b, int depth) {
@@ -823,17 +810,13 @@ static uint64_t edn_value_hash_internal(const edn_value_t* value) {
     return hash;
 }
 
-/**
- * Get or compute hash for a value (public API with caching).
- * 
- * Returns cached hash if available, otherwise computes and caches it.
- * Casting away const is safe because caching is logically const.
- */
 uint64_t edn_value_hash(const edn_value_t* value) {
-    if (value == NULL) {
-        return 14695981039346656037ULL;
+    uint64_t hash = edn_value_hash_internal(value);
+    if (value) {
+        /* Only the index fingerprint is cached. Equal fingerprints still require
+         * a full comparison, including for user-supplied external hashes. */
+        uint32_t fingerprint = (uint32_t) (hash ^ (hash >> 32));
+        ((edn_value_t*) value)->cached_hash = fingerprint ? fingerprint : 1;
     }
-
-    edn_value_t* mutable_value = (edn_value_t*) value;
-    return edn_value_get_hash(mutable_value);
+    return hash;
 }

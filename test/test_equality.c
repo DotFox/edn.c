@@ -452,6 +452,21 @@ TEST(sequence_equality_after_hashing) {
     }
 }
 
+TEST(index_fingerprint_collision) {
+    edn_result_t map = edn_read("{0 :zero 1 :one 2 :two 3 :three 4 :four 5 :five 6 :six "
+                                "7 :seven 8 :eight 9 :nine 10 :ten 11 :eleven 12 :twelve "
+                                "13 :thirteen 14 :fourteen 15 :fifteen 16 :sixteen}",
+                                0);
+    edn_result_t missing = edn_read("17", 0);
+    assert(map.value && missing.value);
+    edn_value_t* key = edn_map_get_key(map.value, 16);
+    missing.value->cached_hash = key->cached_hash;
+    assert(!edn_value_equal(key, missing.value));
+    assert(!edn_map_contains_key(map.value, missing.value));
+    edn_free(missing.value);
+    edn_free(map.value);
+}
+
 TEST(sequence_lookup_after_hashing) {
     const char* sets[] = {"#{(1)}", "#{[1]}"};
     const char* maps[] = {"{(1) :found}", "{[1] :found}"};
@@ -1240,6 +1255,7 @@ int main(void) {
     /* Hash */
     RUN_TEST(hash_equal_values_same_hash);
     RUN_TEST(sequence_equality_after_hashing);
+    RUN_TEST(index_fingerprint_collision);
     RUN_TEST(sequence_lookup_after_hashing);
     RUN_TEST(hash_different_values_different_hash);
     RUN_TEST(hash_nan_deterministic);
