@@ -135,8 +135,24 @@ events for them. This includes discards before a pending
 including any nested discards, without buffering scalars, converting
 numbers or checking escape syntax.
 
-The reader retains space for nesting and for the largest validated token
-split across chunks. It checks balanced delimiters, complete strings, map parity,
+Two options control token memory in bytes.
+
+``max_token_size``
+   Limit the source length of each validated scalar, tag or map namespace,
+   including quotes, escape sequences and the leading hash of a tag or
+   namespace. The limit applies even when the token fits in one chunk.
+   A token over the limit produces ``EDN_ERROR_TOKEN_TOO_LARGE`` with a
+   range through the first excess byte. Zero sets no application limit.
+   Explicit skips, comments and collection delimiters are exempt.
+
+``retention_limit``
+   Limit the combined capacity of the split-token buffer and scalar arena
+   between tokens. Zero selects 1 MiB. The minimum is 16 KiB for the
+   initial arena. A large token can temporarily use more memory until
+   the callback returns. The nesting stack and allocator overhead are
+   separate.
+
+The reader checks balanced delimiters, complete strings, map parity,
 prefix operands and the depth limit. The limit includes collections, tags,
 metadata and discards. A zero limit selects 1024.
 

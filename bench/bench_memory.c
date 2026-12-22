@@ -118,6 +118,42 @@ static void measure(const char* name, const char* data, size_t size, int lookup)
     }
 }
 
+static edn_reader_action_t read_string(const edn_event_t* event, void* context) {
+    if (event->kind == EDN_EVENT_BEGIN)
+        return *(edn_reader_action_t*) context;
+    if (event->kind == EDN_EVENT_VALUE && !edn_string_get(event->value, NULL))
+        return EDN_READER_ABORT;
+    return EDN_READER_CONTINUE;
+}
+
+static void measure_retention(const char* label, size_t limit, edn_reader_action_t action) {
+    char chunk[4096];
+    memset(chunk, 'x', sizeof(chunk));
+    memset(&stats, 0, sizeof(stats));
+    edn_reader_options_t options = {.struct_size = sizeof(options), .retention_limit = limit};
+    edn_reader_t* reader = edn_reader_create_with_options(read_string, &action, &options);
+    if (!reader)
+        exit(EXIT_FAILURE);
+    size_t initial = stats.live;
+    check_result(label, edn_reader_feed(reader, "[\"", 2), 0);
+    for (size_t i = 0; i < 32; i++)
+        check_result(label, edn_reader_feed(reader, chunk, sizeof(chunk)), 0);
+    check_result(label, edn_reader_feed(reader, "\"", 1), 0);
+    printf("%-24s %10zu %10zu %10zu\n", label, initial, stats.peak, stats.live);
+    if ((limit == ARENA_INITIAL_SIZE && stats.live != initial) ||
+        (action == EDN_READER_SKIP_NEXT && stats.peak != initial)) {
+        fprintf(stderr, "%s: unexpected token allocation or retention\n", label);
+        exit(EXIT_FAILURE);
+    }
+    check_result(label, edn_reader_feed(reader, "]", 1), 0);
+    check_result(label, edn_reader_finish(reader), 0);
+    edn_reader_destroy(reader);
+    if (stats.live) {
+        fprintf(stderr, "%s: %zu bytes still live after edn_reader_destroy\n", label, stats.live);
+        exit(EXIT_FAILURE);
+    }
+}
+
 int main(void) {
     const char* files[] = {"basic_10.edn",     "basic_1000.edn",     "basic_100000.edn",
                            "ints_1400.edn",    "keywords_10000.edn", "strings_1000.edn",
@@ -142,5 +178,10 @@ int main(void) {
         measure(name, data, size, 1);
         free(data);
     }
+    puts("\nEvent reader, 128 KiB string in 4 KiB chunks (bytes)");
+    printf("%-24s %10s %10s %10s\n", "Retention limit", "Initial", "Peak", "Retained");
+    measure_retention("Default", 0, EDN_READER_CONTINUE);
+    measure_retention("16 KiB", ARENA_INITIAL_SIZE, EDN_READER_CONTINUE);
+    measure_retention("Default, skipped", 0, EDN_READER_SKIP_NEXT);
     return 0;
 }

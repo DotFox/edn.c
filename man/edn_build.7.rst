@@ -210,6 +210,8 @@ Use the same machine, compiler and feature flags when comparing builds.
    ``Warm calls`` counts heap requests on the second read of the same
    document with a reusable context. The other columns describe a fresh
    read. Map cases include measurements before and after the first lookup.
+   The event reader table shows live bytes after creation, peak bytes
+   and live bytes after reading or skipping a 128 KiB string.
    The benchmark fails if tracked bytes remain after cleanup.
 
 ``make bench-lookup``

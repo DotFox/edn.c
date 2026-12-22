@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -251,6 +252,68 @@ TEST(discard_validation) {
 #endif
 }
 
+static void check_limit(const char* input, size_t limit, size_t error_start, bool skip) {
+    edn_reader_options_t options = {.max_token_size = limit, .retention_limit = 1};
+    size_t length = strlen(input);
+    for (size_t split = 0; split <= length; split++) {
+        capture_t capture = {
+            .input = input, .action_at = skip ? 1 : 0, .action = EDN_READER_SKIP_NEXT};
+        edn_reader_t* reader = edn_reader_create_with_options(capture_event, &capture, &options);
+        assert(reader);
+        edn_result_t r = edn_reader_feed(reader, input, split);
+        if (!r.error)
+            r = edn_reader_feed(reader, input + split, length - split);
+        if (!r.error)
+            r = edn_reader_finish(reader);
+        edn_reader_destroy(reader);
+        if (error_start == SIZE_MAX) {
+            assert(r.error == EDN_OK);
+        } else {
+            assert(r.error == EDN_ERROR_TOKEN_TOO_LARGE);
+            assert_uint_eq(r.error_start.offset, error_start);
+            assert_uint_eq(r.error_end.offset, error_start + limit + 1);
+            check_position(input, r.error_start);
+            check_position(input, r.error_end);
+        }
+    }
+}
+
+TEST(token_limits) {
+    check_limit("[123 456]", 3, SIZE_MAX, false);
+    check_limit("[1234]", 3, 1, false);
+    check_limit("#_12345 6", 3, 2, false);
+    check_limit("[#tag 1]", 3, 1, false);
+    check_limit("\"a\nbc\"", 3, 0, false);
+    check_limit("\"a\nbc\"", 6, SIZE_MAX, false);
+    check_limit("[\\newline]", 4, 1, false);
+    check_limit("[#_1 #{2}]", 1, SIZE_MAX, false);
+    check_limit("[#tag [123456 \"abcdef\"] 1]", 1, SIZE_MAX, true);
+    check_limit("[; long comment\n 1]", 1, SIZE_MAX, false);
+    check_limit("\"\"\"\"", 2, SIZE_MAX, false);
+    check_limit("\"\"", 1, 0, false);
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    check_limit("\"\"\"\nx\"\"\"", 2, 0, false);
+    check_limit("\"\"\"\nx\"\"\"", 8, SIZE_MAX, false);
+#endif
+
+    edn_reader_options_t options = {.struct_size = offsetof(edn_reader_options_t, max_token_size),
+                                    .max_depth = 1,
+                                    .max_token_size = 1};
+    capture_t capture = {.input = "[123 [0]]"};
+    edn_reader_t* r = edn_reader_create_with_options(capture_event, &capture, &options);
+    assert(r);
+    assert(edn_reader_feed(r, capture.input, strlen(capture.input)).error ==
+           EDN_ERROR_MAX_DEPTH_EXCEEDED);
+    edn_reader_destroy(r);
+
+    options = (edn_reader_options_t) {.max_token_size = 8};
+    r = edn_reader_create_with_options(capture_event, &capture, &options);
+    assert(r);
+    assert(!edn_reader_feed(r, "12345678", 8).error);
+    assert(edn_reader_feed(r, "9", 1).error == EDN_ERROR_TOKEN_TOO_LARGE);
+    edn_reader_destroy(r);
+}
+
 TEST(errors) {
     assert(!edn_reader_create(NULL, NULL, 0));
     assert(edn_reader_feed(NULL, NULL, 0).error == EDN_ERROR_INVALID_ARGUMENT);
@@ -295,6 +358,7 @@ int main(void) {
     RUN_TEST(skip_remainder);
     RUN_TEST(structural_errors);
     RUN_TEST(discard_validation);
+    RUN_TEST(token_limits);
     RUN_TEST(errors);
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     RUN_TEST(clojure);

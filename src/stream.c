@@ -54,7 +54,7 @@ struct edn_reader {
     stream_state_t state;
     edn_error_position_t pos, start;
     char* token;
-    size_t length, allocated;
+    size_t length, allocated, max_token_size, retention_limit;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     edn_error_position_t namespace_start;
 #endif
@@ -272,15 +272,57 @@ static void stream_close(edn_reader_t* r, char c) {
     stream_complete(r, EDN_EVENT_END, type, NULL, frame->start);
 }
 
+static void stream_advance(edn_reader_t* r, char c) {
+    r->pos.offset++;
+    if (c == '\n') {
+        r->pos.line++;
+        r->pos.column = 1;
+    } else {
+        r->pos.column++;
+    }
+}
+
+static void stream_size_error(edn_reader_t* r, const char* segment) {
+    /* Locate the first excess byte independently of the caller's chunk size. */
+    r->pos = r->start;
+    for (size_t i = 0; i <= r->max_token_size; i++)
+        stream_advance(r, i < r->length ? r->token[i] : segment[i - r->length]);
+    stream_error(r, EDN_ERROR_TOKEN_TOO_LARGE, "Token exceeds maximum size");
+}
+
+static void stream_trim(edn_reader_t* r) {
+    if (r->allocated > r->retention_limit - ARENA_INITIAL_SIZE) {
+        free(r->token);
+        r->token = NULL;
+        r->allocated = 0;
+    }
+    if (r->scalars->arena->first->next) {
+        edn_context_set_retention_limit(r->scalars, r->retention_limit - r->allocated);
+        edn_context_reset(r->scalars);
+    }
+}
+
 static bool stream_save(edn_reader_t* r, const char* data, size_t n) {
     if (!n || stream_mode(r) == STREAM_SKIP)
         return true;
     size_t needed = r->length + n;
+    size_t limit = r->max_token_size;
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    /* Three quotes may still be an empty string and a new opening quote. */
+    if (r->state == STREAM_THREE_QUOTES && limit == 2)
+        limit = 3;
+#endif
+    if (needed > limit) {
+        stream_size_error(r, data);
+        return false;
+    }
     if (needed > r->allocated) {
         size_t capacity = r->allocated ? r->allocated : 64;
         while (capacity < needed) {
             capacity = capacity > SIZE_MAX / 2 ? needed : capacity * 2;
         }
+        if (capacity > limit)
+            capacity = limit;
         char* token = realloc(r->token, capacity);
         if (!token) {
             stream_error(r, EDN_ERROR_OUT_OF_MEMORY, "Out of memory buffering token");
@@ -314,6 +356,9 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
             data = r->token;
             n = r->length;
             r->length = 0;
+        } else if (n > r->max_token_size) {
+            stream_size_error(r, data);
+            return;
         }
         edn_error_position_t start = r->start;
         if (n >= 2 && data[0] == '#' && data[1] != '#') {
@@ -353,22 +398,16 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     } else {
         stream_complete(r, EDN_EVENT_VALUE, edn_type(value), value, r->start);
     }
-}
-
-static void stream_advance(edn_reader_t* r, char c) {
-    r->pos.offset++;
-    if (c == '\n') {
-        r->pos.line++;
-        r->pos.column = 1;
-    } else {
-        r->pos.column++;
-    }
+    stream_trim(r);
 }
 
 static void stream_dispatch(edn_reader_t* r, unsigned char c) {
     if (c == '_' || c == '{') {
         r->state = STREAM_IDLE;
-        r->length = 0;
+        if (r->length) {
+            r->length = 0;
+            stream_trim(r);
+        }
         if (c == '_')
             stream_push(r, FRAME_DISCARD, EDN_TYPE_NIL);
         else
@@ -653,6 +692,8 @@ edn_reader_t* edn_reader_create_with_options(edn_event_fn callback, void* contex
     r->callback = callback;
     r->context = context;
     r->max_depth = EDN_DEFAULT_MAX_DEPTH;
+    r->max_token_size = PTRDIFF_MAX;
+    r->retention_limit = r->scalars->arena->retention_limit;
     if (options) {
         size_t size = options->struct_size ? options->struct_size : sizeof(*options);
         if (size >= offsetof(edn_reader_options_t, max_depth) + sizeof(options->max_depth) &&
@@ -660,6 +701,16 @@ edn_reader_t* edn_reader_create_with_options(edn_event_fn callback, void* contex
             r->max_depth = options->max_depth;
         if (size >= offsetof(edn_reader_options_t, report_skips) + sizeof(options->report_skips))
             r->report_skips = options->report_skips;
+        if (size >=
+                offsetof(edn_reader_options_t, max_token_size) + sizeof(options->max_token_size) &&
+            options->max_token_size && options->max_token_size < PTRDIFF_MAX)
+            r->max_token_size = options->max_token_size;
+        if (size >= offsetof(edn_reader_options_t, retention_limit) +
+                        sizeof(options->retention_limit) &&
+            options->retention_limit)
+            r->retention_limit = options->retention_limit < ARENA_INITIAL_SIZE
+                                     ? ARENA_INITIAL_SIZE
+                                     : options->retention_limit;
     }
     r->pos = (edn_error_position_t) {0, 1, 1};
     return r;
@@ -688,6 +739,8 @@ static edn_result_t stream_read(edn_reader_t* r, const char* input, size_t lengt
         stream_scan(r, input, input + length);
     r->busy = false;
     r->done = finish || r->result.error;
+    if (r->done)
+        stream_trim(r);
     return r->result;
 }
 

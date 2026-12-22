@@ -100,7 +100,8 @@ typedef enum {
     EDN_ERROR_INVALID_ARGUMENT,
     EDN_ERROR_IO_FAILURE,
     EDN_ERROR_INVALID_STATE,
-    EDN_ERROR_ABORTED
+    EDN_ERROR_ABORTED,
+    EDN_ERROR_TOKEN_TOO_LARGE
 } edn_error_t;
 
 typedef struct {
@@ -968,7 +969,9 @@ typedef edn_reader_action_t (*edn_event_fn)(const edn_event_t* event, void* cont
 typedef struct {
     size_t struct_size; /* Zero means the full current struct. */
     size_t max_depth;
-    bool report_skips; /* Emit EDN_EVENT_SKIPPED for each explicitly skipped form. */
+    bool report_skips;      /* Emit EDN_EVENT_SKIPPED for each explicitly skipped form. */
+    size_t max_token_size;  /* Validated token bytes, zero for no configured limit. */
+    size_t retention_limit; /* Combined buffer and scalar arena capacity between tokens. */
 } edn_reader_options_t;
 
 /* A zero max_depth selects the default. Zero-length feeds are no-ops. */
