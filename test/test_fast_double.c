@@ -1,3 +1,4 @@
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -224,6 +225,40 @@ static bool check_double_cases(const double_case_t* cases, size_t count) {
     return ok;
 }
 
+TEST(test_decimal_conversion_locale) {
+    static const char* locales[] = {"de_DE.UTF-8", "fr_FR.UTF-8", "German_Germany.1252"};
+    static const double_case_t cases[] = {
+        CASE(1.5e30),
+        CASE(-1.234567890123456),
+        CASE(1.234567890123456e-100),
+    };
+    for (size_t i = 0; i < sizeof(locales) / sizeof(locales[0]); i++) {
+        if (setlocale(LC_NUMERIC, locales[i]))
+            break;
+    }
+    bool ok = check_double_cases(cases, sizeof(cases) / sizeof(cases[0]));
+    edn_result_t r = edn_read_document("-1.50M", 0);
+    double d;
+    bool decimal_ok = edn_number_as_double(r.value, &d) && d == -1.5;
+    edn_free(r.value);
+    setlocale(LC_NUMERIC, "C");
+    assert_true(ok);
+    assert_true(decimal_ok);
+}
+
+TEST(test_decimal_conversion_extreme_exponents) {
+    char input[1100] = "0.";
+    memset(input + 2, '0', 1050);
+    strcpy(input + 1052, "1e1051");
+    const double_case_t cases[] = {
+        {input, 1.0},
+        {"1.25e99999999999999999999", INFINITY},
+        {"1.25e-99999999999999999999", 0.0},
+        {"0.0e99999999999999999999", 0.0},
+    };
+    assert_true(check_double_cases(cases, sizeof(cases) / sizeof(cases[0])));
+}
+
 TEST(test_fast_double_issue_27_examples) {
     static const double_case_t cases[] = {
         CASE(1.2), CASE(0.3), CASE(1.2e-3), CASE(0.9500774600315), CASE(-1.2), CASE(-0.3),
@@ -321,6 +356,8 @@ int main(void) {
     RUN_TEST(test_fast_double_very_small);
     RUN_TEST(test_double_in_vector);
     RUN_TEST(test_double_common_values);
+    RUN_TEST(test_decimal_conversion_locale);
+    RUN_TEST(test_decimal_conversion_extreme_exponents);
     RUN_TEST(test_fast_double_issue_27_examples);
     RUN_TEST(test_fast_double_negative_exponents_correctly_rounded);
     RUN_TEST(test_fast_double_negative_sign_is_symmetric);

@@ -638,44 +638,14 @@ bool edn_number_as_double(const edn_value_t* value, double* out) {
             *out = value->as.floating;
             return true;
 
-        case EDN_TYPE_BIGDEC:
-            /* Convert BigDecimal string to double (may lose precision) */
-            {
-                /* strtod() needs a NUL-terminated copy of the text, without the
-                 * underscores the experimental extension allows. Text too long
-                 * for the stack buffer is copied to the heap. */
-                char stack_buffer[512];
-                char* buffer = stack_buffer;
-                const char* decimal = value->as.bigdec.decimal;
-                size_t len = value->as.bigdec.length;
-
-                if (len >= sizeof(stack_buffer)) {
-                    buffer = malloc(len + 1);
-                    if (!buffer) {
-                        return false;
-                    }
-                }
-
-                size_t buf_idx = 0;
-                for (size_t i = 0; i < len; i++) {
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-                    if (decimal[i] == '_') {
-                        continue;
-                    }
-#endif
-                    buffer[buf_idx++] = decimal[i];
-                }
-                buffer[buf_idx] = '\0';
-
-                double result = strtod(buffer, NULL);
-
-                if (buffer != stack_buffer) {
-                    free(buffer);
-                }
-
-                *out = value->as.bigdec.negative ? -result : result;
-                return true;
-            }
+        case EDN_TYPE_BIGDEC: {
+            const char* start = value->as.bigdec.decimal;
+            double result;
+            if (!edn_parse_double(start, start + value->as.bigdec.length, &result))
+                return false;
+            *out = value->as.bigdec.negative ? -result : result;
+            return true;
+        }
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
         case EDN_TYPE_RATIO:

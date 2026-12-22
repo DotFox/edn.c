@@ -17,6 +17,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -467,7 +468,7 @@ static inline bool parse_double_fast(int64_t mantissa, int64_t exponent, bool ne
  *
  * Returns false only if the strtod() fallback cannot allocate memory.
  */
-static bool parse_double_from_buffer(const char* start, const char* end, double* out) {
+bool edn_parse_double(const char* start, const char* end, double* out) {
     const char* ptr = start;
     bool negative = false;
 
@@ -524,7 +525,7 @@ static bool parse_double_from_buffer(const char* start, const char* end, double*
         digit_count += frac_digits;
     }
 
-    /* Exponent part */
+    const char* mantissa_end = ptr;
     if (ptr < end && (*ptr == 'e' || *ptr == 'E')) {
         ptr++;
         bool exp_negative = false;
@@ -533,7 +534,7 @@ static bool parse_double_from_buffer(const char* start, const char* end, double*
             ptr++;
         }
 
-        uint64_t exp_value_u = 0;
+        int64_t magnitude = 0;
         while (ptr < end && ((*ptr >= '0' && *ptr <= '9')
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
                              || *ptr == '_'
@@ -545,15 +546,17 @@ static bool parse_double_from_buffer(const char* start, const char* end, double*
                 continue;
             }
 #endif
-            exp_value_u = exp_value_u * 10u + (uint64_t) (*ptr - '0');
-            if (exp_value_u > 1000u) {
-                exp_value_u = 1000u;
+            int digit = *ptr++ - '0';
+            if (magnitude > (INT64_MAX - digit) / 10) {
+                magnitude = INT64_MAX;
                 break;
             }
-            ptr++;
+            magnitude = magnitude * 10 + digit;
         }
-
-        exponent += exp_negative ? -(int64_t) exp_value_u : (int64_t) exp_value_u;
+        if (exp_negative)
+            exponent = exponent < INT64_MIN + magnitude ? INT64_MIN : exponent - magnitude;
+        else
+            exponent += magnitude;
     }
 
     /* Try Clinger fast path (90% of cases). Pass mantissa as int64_t — safe
@@ -564,30 +567,21 @@ static bool parse_double_from_buffer(const char* start, const char* end, double*
         return true;
     }
 
-    /* Fall back to strtod() for edge cases. It needs a NUL-terminated copy of
-     * the literal, without the underscores the experimental extension allows.
-     * Literals too long for the stack buffer are copied to the heap. */
+    /* An integer significand avoids the locale-specific radix character in
+     * strtod. Keep every digit for rounding, e.g. 1.5e30 becomes 15e29. */
     char stack_buffer[512];
-    char* buffer = stack_buffer;
-    size_t len = (size_t) (end - start);
+    const size_t suffix = sizeof("e-9223372036854775808");
+    size_t size = (size_t) (mantissa_end - start) + suffix;
+    char* buffer = size <= sizeof(stack_buffer) ? stack_buffer : malloc(size);
+    if (!buffer)
+        return false;
 
-    if (len >= sizeof(stack_buffer)) {
-        buffer = malloc(len + 1);
-        if (!buffer) {
-            return false;
-        }
+    char* dst = buffer;
+    for (const char* p = start; p < mantissa_end; p++) {
+        if (*p != '.' && *p != '_')
+            *dst++ = *p;
     }
-
-    size_t buf_idx = 0;
-    for (const char* p = start; p < end; p++) {
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        if (*p == '_') {
-            continue;
-        }
-#endif
-        buffer[buf_idx++] = *p;
-    }
-    buffer[buf_idx] = '\0';
+    snprintf(dst, suffix, "e%lld", (long long) exponent);
 
     /* On overflow strtod() returns infinity, on underflow zero or a subnormal:
      * both are the values wanted here, so ERANGE is not an error. */
@@ -974,7 +968,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     } else if (has_decimal_point || has_exponent) {
         /* Double */
         value->type = EDN_TYPE_FLOAT;
-        if (!parse_double_from_buffer(start, digits_end, &value->as.floating)) {
+        if (!edn_parse_double(start, digits_end, &value->as.floating)) {
             set_number_error(parser, start, "Out of memory");
             return NULL;
         }

@@ -701,6 +701,7 @@ typedef struct {
 } edn_number_scan_t;
 
 edn_value_t* edn_read_number(edn_parser_t* parser);
+bool edn_parse_double(const char* start, const char* end, double* out);
 
 /* SIMD number helper */
 const char* edn_simd_scan_digits(const char* ptr, const char* end);
