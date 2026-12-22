@@ -10,7 +10,12 @@
 #include "bench_data.h"
 
 typedef union {
+#ifdef _MSC_VER
+    /* MSVC C lacks max_align_t. Keep the payload at a 16-byte offset from malloc's result. */
+    unsigned char padding[16];
+#else
     max_align_t alignment;
+#endif
     size_t size;
 } allocation_t;
 
