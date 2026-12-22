@@ -1875,6 +1875,46 @@ TEST(emit_slash_names_round_trip_through_reader) {
     edn_free(r.value);
 }
 
+TEST(emit_qualified_identifiers) {
+    EMITTER_OUTPUT_EQ(
+        {
+            assert_int_eq(edn_emit_begin_vector(em), 0);
+            assert_int_eq(edn_emit_symbol_ns(em, "ns", "1"), 0);
+            assert_int_eq(edn_emit_symbol_ns(em, "ns", "#x"), 0);
+            assert_int_eq(edn_emit_symbol_ns(em, "ns", "//"), 0);
+            assert_int_eq(edn_emit_keyword_ns(em, "1", ":x"), 0);
+            assert_int_eq(edn_emit_keyword_ns(em, "#ns", "a/b"), 0);
+            assert_int_eq(edn_emit_tag(em, "ns/+1"), 0);
+            assert_int_eq(edn_emit_tag(em, "ns/a/b"), 0);
+            assert_int_eq(edn_emit_int(em, 1), 0);
+            assert_int_eq(edn_emit_end_vector(em), 0);
+        },
+        "[ns/1 ns/#x ns/// :1/:x :#ns/a/b #ns/+1 #ns/a/b 1]");
+}
+
+TEST(emit_invalid_identifier_parts) {
+    emit_capture_t c = {{0}, 0};
+    edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
+    assert(em != NULL);
+    assert_int_eq(edn_emit_keyword_ns(em, ":ns", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "+1", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "ns", ""), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_keyword_ns(em, "", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "ns", "a/b::c"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_keyword_ns(em, "ns", "a/b c"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_tag(em, "ns/"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_tag(em, "ns/a/b@"), -EDN_ERROR_INVALID_ARGUMENT);
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    assert_int_eq(edn_emit_symbol(em, "^x"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "^ns", "x"), -EDN_ERROR_INVALID_ARGUMENT);
+#endif
+    assert_uint_eq(c.len, 0);
+    assert_int_eq(edn_emit_keyword_ns(em, "^ns", "^x"), 0);
+    assert_int_eq(edn_emitter_finish(em), 0);
+    assert_str_eq(c.buf, ":^ns/^x");
+    edn_emitter_destroy(em);
+}
+
 TEST(emit_slash_in_other_positions_fails) {
     emit_capture_t c = {{0}, 0};
     edn_emitter_t* em = edn_emitter_create(emit_capture_cb, &c, NULL);
@@ -1884,10 +1924,10 @@ TEST(emit_slash_in_other_positions_fails) {
     /* A namespace cannot be "/". */
     assert_int_eq(edn_emit_symbol_ns(em, "/", "x"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_keyword_ns(em, "/", "x"), -EDN_ERROR_INVALID_ARGUMENT);
-    /* Only a lone slash is a name. */
     assert_int_eq(edn_emit_symbol(em, "a/b"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_symbol(em, "//"), -EDN_ERROR_INVALID_ARGUMENT);
-    assert_int_eq(edn_emit_symbol_ns(em, "ns", "//"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_keyword(em, "a/b"), -EDN_ERROR_INVALID_ARGUMENT);
+    assert_int_eq(edn_emit_symbol_ns(em, "a/b", "x"), -EDN_ERROR_INVALID_ARGUMENT);
     /* A tag starts with an alphabetic character. */
     assert_int_eq(edn_emit_tag(em, "/"), -EDN_ERROR_INVALID_ARGUMENT);
     edn_emitter_destroy(em);
@@ -2939,6 +2979,8 @@ int main(void) {
     RUN_TEST(emit_keyword_ns_slash_name);
     RUN_TEST(emit_tag_ns_slash_name);
     RUN_TEST(emit_slash_names_round_trip_through_reader);
+    RUN_TEST(emit_qualified_identifiers);
+    RUN_TEST(emit_invalid_identifier_parts);
     RUN_TEST(emit_slash_in_other_positions_fails);
     RUN_TEST(emit_keyword_invalid_fails);
     RUN_TEST(emit_symbol_invalid_fails);

@@ -718,22 +718,27 @@ typedef struct {
 
 edn_identifier_scan_result_t edn_simd_scan_identifier(const char* ptr, const char* end);
 edn_value_t* edn_read_identifier(edn_parser_t* parser);
+bool edn_valid_identifier(const edn_name_t* id, bool keyword);
+bool edn_valid_tag(const char* tag, size_t length);
 
 /* Symbolic value parsing function */
 edn_value_t* edn_read_symbolic_value(edn_parser_t* parser);
 
+static inline char_dispatch_type_t edn_atom_type(char_dispatch_type_t kind, const char* start,
+                                                 size_t length) {
+    if (kind != CHAR_TYPE_SIGN)
+        return kind;
+    return length >= 2 && start[1] >= '0' && start[1] <= '9' ? CHAR_TYPE_DIGIT
+                                                             : CHAR_TYPE_IDENTIFIER;
+}
+
 /* Hash dispatch must have resolved '#' to a symbolic value. */
 static inline edn_value_t* edn_read_atom(edn_parser_t* parser, char_dispatch_type_t kind) {
-    switch (kind) {
+    switch (edn_atom_type(kind, parser->current, parser->end - parser->current)) {
         case CHAR_TYPE_CHARACTER:
             return edn_read_character(parser);
         case CHAR_TYPE_HASH:
             return edn_read_symbolic_value(parser);
-        case CHAR_TYPE_SIGN:
-            if (parser->end - parser->current < 2 || parser->current[1] < '0' ||
-                parser->current[1] > '9')
-                return edn_read_identifier(parser);
-            return edn_read_number(parser);
         case CHAR_TYPE_DIGIT:
             return edn_read_number(parser);
         default:

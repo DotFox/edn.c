@@ -136,15 +136,18 @@ without the leading \fB:\fP of a keyword.
 Emit a keyword or a symbol with the namespace \fBns\fP\&.
 .UNINDENT
 .sp
-Names and namespaces are checked. They must not be empty and must not
-contain \fB/\fP, \fB::\fP, whitespace, commas or any of the characters
-\fB\(dq ( ) [ ] { } ; \e @ \(ga ~\fP\&. A symbol name and any namespace must also
-not start with \fB:\fP, \fB#\fP or a digit, nor with \fB+\fP or \fB\-\fP followed by
-a digit. As an exception the name \fB/\fP is accepted for a symbol and for a
-namespaced symbol or keyword, giving \fB/\fP, \fBns//\fP and \fB:ns//\fP\&. A
-symbol without a namespace cannot be named \fBnil\fP, \fBtrue\fP or \fBfalse\fP,
-because it would read back as \fBnil\fP or a boolean; with a namespace, and
-for keywords, these names are accepted.
+The emitter follows the identifier rules in \fBedn\fP(5). Names and
+namespaces must be nonempty. Only the first \fB/\fP separates the namespace
+from the name. For example, to emit \fBa/b/c\fP, pass \fB\(dqa\(dq\fP and \fB\(dqb/c\(dq\fP
+to \fBedn_emit_symbol_ns()\fP\&. A bare \fB/\fP is a symbol. The keyword \fB:/\fP
+is invalid.
+.sp
+The start of a symbol must not be mistaken for a number, keyword, tag or
+other reader form. With the Clojure extension this also rules out a
+leading \fB^\fP\&. These restrictions apply at the start of the token, so
+\fBns/1\fP, \fBns/#x\fP and \fB:1/key\fP are valid. A bare symbol cannot be named
+\fBnil\fP, \fBtrue\fP or \fBfalse\fP, because it would read back as \fBnil\fP or a
+boolean. These names are accepted for qualified symbols and keywords.
 .SS Big numbers
 .sp
 These functions are only available with the Clojure extension.
@@ -190,9 +193,9 @@ Collections can be nested up to 1024 levels deep.
 Makes the next emitted value a tagged literal with the given \fBtag\fP,
 which is given without the \fB#\fP and is copied. Nothing is written
 until that value is emitted. Calling it more than once before the value
-nests the tags in call order, as in \fB#a #b 1\fP\&. The tag must start with
-a letter and follow the rules for symbols, including the one about
-\fBnil\fP, \fBtrue\fP and \fBfalse\fP; it may have a namespace.
+nests the tags in call order, as in \fB#a #b 1\fP\&. The tag must be a symbol
+starting with an ASCII letter or a non\-ASCII byte. Pass the entire
+tag, including any namespace, as in \fB\(dqmy.ns/tag\(dq\fP\&.
 .TP
 .B \fBedn_emit_meta()\fP
 Is only available with the Clojure extension and requires the

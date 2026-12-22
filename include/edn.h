@@ -1205,10 +1205,10 @@ EDN_API int edn_emit_string(edn_emitter_t* emitter, const char* s, size_t len);
 /**
  * Emit a keyword/symbol. Names and namespaces are validated against the
  * reader's identifier grammar; invalid input returns
- * -EDN_ERROR_INVALID_ARGUMENT. "/" is accepted as a symbol name and as the
- * name of a namespaced symbol or keyword (`/`, `ns//`, `:ns//`). A symbol
- * without a namespace cannot be named nil, true or false, which would read
- * back as nil and booleans; `ns/nil` and `:nil` are accepted.
+ * -EDN_ERROR_INVALID_ARGUMENT. Only the first slash separates a namespace.
+ * For `a/b/c`, pass "a" and "b/c" to edn_emit_symbol_ns(). "/" is also
+ * valid as a bare symbol. A symbol without a namespace cannot be named
+ * nil, true or false. Both `ns/nil` and `:nil` are accepted.
  */
 EDN_API int edn_emit_keyword(edn_emitter_t* emitter, const char* name);
 EDN_API int edn_emit_keyword_ns(edn_emitter_t* emitter, const char* ns, const char* name);
@@ -1267,8 +1267,8 @@ EDN_API int edn_emit_end_map(edn_emitter_t* emitter);
  * Record a pending tag. The very next value emitted is prefixed with
  * `#<tag> `. Calling it again before that value nests the tags in call
  * order (`#a #b value`). The tag string is copied; the caller's buffer need
- * not outlive this call. Namespaced tags using a single '/' separator are
- * accepted, e.g. `#my/tag`.
+ * not outlive this call. Pass the entire tag symbol without the leading
+ * '#', including any namespace, e.g. "my/tag".
  */
 EDN_API int edn_emit_tag(edn_emitter_t* emitter, const char* tag);
 

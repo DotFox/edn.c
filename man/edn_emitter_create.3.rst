@@ -112,15 +112,18 @@ Scalars
 ``edn_emit_keyword_ns()``, ``edn_emit_symbol_ns()``
    Emit a keyword or a symbol with the namespace ``ns``.
 
-Names and namespaces are checked. They must not be empty and must not
-contain ``/``, ``::``, whitespace, commas or any of the characters
-``" ( ) [ ] { } ; \ @ ` ~``. A symbol name and any namespace must also
-not start with ``:``, ``#`` or a digit, nor with ``+`` or ``-`` followed by
-a digit. As an exception the name ``/`` is accepted for a symbol and for a
-namespaced symbol or keyword, giving ``/``, ``ns//`` and ``:ns//``. A
-symbol without a namespace cannot be named ``nil``, ``true`` or ``false``,
-because it would read back as ``nil`` or a boolean; with a namespace, and
-for keywords, these names are accepted.
+The emitter follows the identifier rules in **edn**\ (5). Names and
+namespaces must be nonempty. Only the first ``/`` separates the namespace
+from the name. For example, to emit ``a/b/c``, pass ``"a"`` and ``"b/c"``
+to ``edn_emit_symbol_ns()``. A bare ``/`` is a symbol. The keyword ``:/``
+is invalid.
+
+The start of a symbol must not be mistaken for a number, keyword, tag or
+other reader form. With the Clojure extension this also rules out a
+leading ``^``. These restrictions apply at the start of the token, so
+``ns/1``, ``ns/#x`` and ``:1/key`` are valid. A bare symbol cannot be named
+``nil``, ``true`` or ``false``, because it would read back as ``nil`` or a
+boolean. These names are accepted for qualified symbols and keywords.
 
 Big numbers
 -----------
@@ -169,9 +172,9 @@ Tags and metadata
    Makes the next emitted value a tagged literal with the given ``tag``,
    which is given without the ``#`` and is copied. Nothing is written
    until that value is emitted. Calling it more than once before the value
-   nests the tags in call order, as in ``#a #b 1``. The tag must start with
-   a letter and follow the rules for symbols, including the one about
-   ``nil``, ``true`` and ``false``; it may have a namespace.
+   nests the tags in call order, as in ``#a #b 1``. The tag must be a symbol
+   starting with an ASCII letter or a non-ASCII byte. Pass the entire
+   tag, including any namespace, as in ``"my.ns/tag"``.
 
 ``edn_emit_meta()``
    Is only available with the Clojure extension and requires the

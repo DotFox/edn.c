@@ -544,26 +544,14 @@ static int emit_string(emit_ctx_t* e, const edn_value_t* v) {
     return emit(e, "\"", 1);
 }
 
-static int emit_symbol(emit_ctx_t* e, const edn_value_t* v) {
-    if (v->as.symbol.ns_length > 0) {
-        if (emit(e, v->as.symbol.namespace, v->as.symbol.ns_length) != 0)
-            return e->err;
-        if (emit(e, "/", 1) != 0)
-            return e->err;
-    }
-    return emit(e, v->as.symbol.name, v->as.symbol.name_length);
-}
-
-static int emit_keyword(emit_ctx_t* e, const edn_value_t* v) {
-    if (emit(e, ":", 1) != 0)
+static int emit_identifier(emit_ctx_t* e, const edn_name_t* id, bool keyword) {
+    if (keyword && emit(e, ":", 1) != 0)
         return e->err;
-    if (v->as.keyword.ns_length > 0) {
-        if (emit(e, v->as.keyword.namespace, v->as.keyword.ns_length) != 0)
-            return e->err;
-        if (emit(e, "/", 1) != 0)
+    if (id->ns_length) {
+        if (emit(e, id->namespace, id->ns_length) != 0 || emit(e, "/", 1) != 0)
             return e->err;
     }
-    return emit(e, v->as.keyword.name, v->as.keyword.name_length);
+    return emit(e, id->name, id->name_length);
 }
 
 static int emit_sequence(emit_ctx_t* e, edn_value_t* const* elements, size_t count, char open,
@@ -834,9 +822,9 @@ static int emit_value(emit_ctx_t* e, const edn_value_t* v) {
         case EDN_TYPE_STRING:
             return emit_string(e, v);
         case EDN_TYPE_SYMBOL:
-            return emit_symbol(e, v);
+            return emit_identifier(e, &v->as.symbol, false);
         case EDN_TYPE_KEYWORD:
-            return emit_keyword(e, v);
+            return emit_identifier(e, &v->as.keyword, true);
         case EDN_TYPE_LIST:
             return emit_sequence(e, v->as.list.elements, v->as.list.count, '(', ')');
         case EDN_TYPE_VECTOR:
@@ -1277,75 +1265,6 @@ static int emitter_flush_prefixes(edn_emitter_t* em) {
 
 /* --- validation --- */
 
-/* Single identifier segment: non-empty, no delimiter bytes, no '@', '`' or
- * '~', no slash, no adjacent colons. Mirrors the reader's scan_identifier
- * validity rules for a chunk that does not contain a namespace separator. */
-static bool valid_ident_chunk(const char* s, size_t len) {
-    if (s == NULL || len == 0)
-        return false;
-    bool prev_colon = false;
-    for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char) s[i];
-        if (is_identifier_end(c) || c == '/')
-            return false;
-        if (c == ':') {
-            if (prev_colon)
-                return false;
-            prev_colon = true;
-        } else {
-            prev_colon = false;
-        }
-    }
-    return true;
-}
-
-/* Keyword name: chunk-valid AND does not start with ':' (the leading ':'
- * is the keyword sigil and cannot also appear at the start of the name). */
-static bool valid_kw_name(const char* s, size_t len) {
-    return valid_ident_chunk(s, len) && s[0] != ':';
-}
-
-/* Symbol name / namespace: chunk-valid, does not start with ':' or '#'
- * (the reader dispatches on a leading '#'), and does not look like the
- * start of a number (leading digit, or +/- followed by a digit). The lone
- * "/" name is handled separately by is_lone_slash(). */
-static bool valid_sym_chunk(const char* s, size_t len) {
-    if (!valid_ident_chunk(s, len))
-        return false;
-    if (s[0] == ':' || s[0] == '#')
-        return false;
-    if (s[0] >= '0' && s[0] <= '9')
-        return false;
-    if ((s[0] == '+' || s[0] == '-') && len >= 2 && s[1] >= '0' && s[1] <= '9')
-        return false;
-    return true;
-}
-
-/* "/" is a complete name on its own, as in the reader: `/`, `ns//`, `:ns//`
- * and `#ns// x` are all readable. It is not a namespace, and `:/` is not a
- * keyword. */
-static bool is_lone_slash(const char* s, size_t len) {
-    return len == 1 && s[0] == '/';
-}
-
-static bool is_reserved_name(const char* s, size_t len) {
-    return (len == 3 && memcmp(s, "nil", 3) == 0) || (len == 4 && memcmp(s, "true", 4) == 0) ||
-           (len == 5 && memcmp(s, "false", 5) == 0);
-}
-
-static bool valid_tag(const char* s, size_t len) {
-    if (len == 0 || !is_tag_start((unsigned char) s[0]))
-        return false;
-    const char* slash = memchr(s, '/', len);
-    if (slash == NULL)
-        return valid_sym_chunk(s, len) && !is_reserved_name(s, len);
-    size_t ns_len = (size_t) (slash - s);
-    const char* name = slash + 1;
-    size_t name_len = len - ns_len - 1;
-    return valid_sym_chunk(s, ns_len) &&
-           (is_lone_slash(name, name_len) || valid_sym_chunk(name, name_len));
-}
-
 static bool valid_utf8(const char* s, size_t len) {
     const unsigned char* p = (const unsigned char*) s;
     size_t i = 0;
@@ -1754,85 +1673,36 @@ int edn_emit_string(edn_emitter_t* em, const char* s, size_t len) {
     return emitter_post_scalar(em);
 }
 
-static int emit_kw_or_sym_raw(edn_emitter_t* em, bool is_keyword, const char* ns,
-                              const char* name) {
-    if (is_keyword) {
-        if (emit(&em->e, ":", 1) != 0)
-            return em->e.err;
+static int emitter_identifier(edn_emitter_t* em, const char* ns, const char* name, bool keyword) {
+    if (!em || !name)
+        return -EDN_ERROR_INVALID_ARGUMENT;
+    edn_name_t id = {ns, ns ? strlen(ns) : 0, name, strlen(name)};
+    if (!edn_valid_identifier(&id, keyword))
+        return -EDN_ERROR_INVALID_ARGUMENT;
+    int r = emitter_pre_value(em, keyword ? PAYLOAD_KEYWORD : PAYLOAD_SYMBOL);
+    if (r != 0)
+        return r;
+    if (emit_identifier(&em->e, &id, keyword) != 0) {
+        em->poisoned = true;
+        return em->e.err;
     }
-    if (ns != NULL) {
-        if (emit(&em->e, ns, strlen(ns)) != 0)
-            return em->e.err;
-        if (emit(&em->e, "/", 1) != 0)
-            return em->e.err;
-    }
-    return emit(&em->e, name, strlen(name));
+    return emitter_post_scalar(em);
 }
 
 int edn_emit_keyword(edn_emitter_t* em, const char* name) {
-    if (em == NULL || name == NULL)
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!valid_kw_name(name, strlen(name)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    int r = emitter_pre_value(em, PAYLOAD_KEYWORD);
-    if (r != 0)
-        return r;
-    if (emit_kw_or_sym_raw(em, true, NULL, name) != 0) {
-        em->poisoned = true;
-        return em->e.err;
-    }
-    return emitter_post_scalar(em);
+    return emitter_identifier(em, NULL, name, true);
 }
 
 int edn_emit_keyword_ns(edn_emitter_t* em, const char* ns, const char* name) {
-    if (em == NULL || ns == NULL || name == NULL)
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!valid_sym_chunk(ns, strlen(ns)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!is_lone_slash(name, strlen(name)) && !valid_kw_name(name, strlen(name)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    int r = emitter_pre_value(em, PAYLOAD_KEYWORD);
-    if (r != 0)
-        return r;
-    if (emit_kw_or_sym_raw(em, true, ns, name) != 0) {
-        em->poisoned = true;
-        return em->e.err;
-    }
-    return emitter_post_scalar(em);
+    return ns ? emitter_identifier(em, ns, name, true) : -EDN_ERROR_INVALID_ARGUMENT;
 }
 
 int edn_emit_symbol(edn_emitter_t* em, const char* name) {
-    if (em == NULL || name == NULL)
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!is_lone_slash(name, strlen(name)) && !valid_sym_chunk(name, strlen(name)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (is_reserved_name(name, strlen(name)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    int r = emitter_pre_value(em, PAYLOAD_SYMBOL);
-    if (r != 0)
-        return r;
-    if (emit_kw_or_sym_raw(em, false, NULL, name) != 0) {
-        em->poisoned = true;
-        return em->e.err;
-    }
-    return emitter_post_scalar(em);
+    return emitter_identifier(em, NULL, name, false);
 }
 
 int edn_emit_symbol_ns(edn_emitter_t* em, const char* ns, const char* name) {
-    if (em == NULL || ns == NULL || name == NULL)
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!valid_sym_chunk(ns, strlen(ns)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    if (!is_lone_slash(name, strlen(name)) && !valid_sym_chunk(name, strlen(name)))
-        return -EDN_ERROR_INVALID_ARGUMENT;
-    int r = emitter_pre_value(em, PAYLOAD_SYMBOL);
-    if (r != 0)
-        return r;
-    if (emit_kw_or_sym_raw(em, false, ns, name) != 0) {
-        em->poisoned = true;
-        return em->e.err;
-    }
-    return emitter_post_scalar(em);
+    return ns ? emitter_identifier(em, ns, name, false) : -EDN_ERROR_INVALID_ARGUMENT;
 }
 
 int edn_emit_character(edn_emitter_t* em, uint32_t cp) {
@@ -2034,7 +1904,7 @@ int edn_emit_tag(edn_emitter_t* em, const char* tag) {
     if (em->poisoned || em->finished)
         return -EDN_ERROR_INVALID_STATE;
     size_t tag_len = strlen(tag);
-    if (!valid_tag(tag, tag_len))
+    if (!edn_valid_tag(tag, tag_len))
         return -EDN_ERROR_INVALID_ARGUMENT;
     /* Build `#<tag> ` and push as a pending prefix. Tags stack in call order,
      * so `#a #b value` is a tagged literal whose value is a tagged literal. */
