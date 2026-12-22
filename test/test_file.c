@@ -115,18 +115,12 @@ TEST(file_embedded_nul) {
 }
 
 TEST(read_path) {
-    const char* path = "edn-test-config.edn";
-    FILE* fp = fopen(path, "wbx");
-    assert(fp);
-    assert(fputs("{:host \"localhost\"}", fp) >= 0);
-    assert(fclose(fp) == 0);
-    edn_result_t r = edn_read_path(path, NULL);
-    assert(remove(path) == 0);
+    edn_result_t r = edn_read_path("test/data/config.edn", NULL);
     assert(r.error == EDN_OK);
     assert(edn_string_equals(edn_map_get_keyword(r.value, "host"), "localhost"));
     edn_free(r.value);
 
-    r = edn_read_path(path, NULL);
+    r = edn_read_path("test/data/missing.edn", NULL);
     assert(r.error == EDN_ERROR_IO_FAILURE && !r.value && r.error_message);
     assert(edn_read_path(NULL, NULL).error == EDN_ERROR_INVALID_ARGUMENT);
     assert(edn_read_file(NULL, NULL).error == EDN_ERROR_INVALID_ARGUMENT);
