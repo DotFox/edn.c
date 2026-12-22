@@ -143,8 +143,8 @@ to \fBedn_emit_symbol_ns()\fP\&. A bare \fB/\fP is a symbol. The keyword \fB:/\f
 is invalid.
 .sp
 The start of a symbol must not be mistaken for a number, keyword, tag or
-other reader form. With the Clojure extension this also rules out a
-leading \fB^\fP\&. These restrictions apply at the start of the token, so
+other reader form. A leading \fB^\fP is invalid in all builds.
+These restrictions apply at the start of the token, so
 \fBns/1\fP, \fBns/#x\fP and \fB:1/key\fP are valid. A bare symbol cannot be named
 \fBnil\fP, \fBtrue\fP or \fBfalse\fP, because it would read back as \fBnil\fP or a
 boolean. These names are accepted for qualified symbols and keywords.

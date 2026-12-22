@@ -119,8 +119,8 @@ to ``edn_emit_symbol_ns()``. A bare ``/`` is a symbol. The keyword ``:/``
 is invalid.
 
 The start of a symbol must not be mistaken for a number, keyword, tag or
-other reader form. With the Clojure extension this also rules out a
-leading ``^``. These restrictions apply at the start of the token, so
+other reader form. A leading ``^`` is invalid in all builds.
+These restrictions apply at the start of the token, so
 ``ns/1``, ``ns/#x`` and ``:1/key`` are valid. A bare symbol cannot be named
 ``nil``, ``true`` or ``false``, because it would read back as ``nil`` or a
 boolean. These names are accepted for qualified symbols and keywords.

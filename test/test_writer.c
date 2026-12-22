@@ -1921,10 +1921,8 @@ TEST(emit_invalid_identifier_parts) {
     assert_int_eq(edn_emit_keyword_ns(em, "ns", "a/b c"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_tag(em, "ns/"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_tag(em, "ns/a/b@"), -EDN_ERROR_INVALID_ARGUMENT);
-#ifdef EDN_ENABLE_CLOJURE_EXTENSION
     assert_int_eq(edn_emit_symbol(em, "^x"), -EDN_ERROR_INVALID_ARGUMENT);
     assert_int_eq(edn_emit_symbol_ns(em, "^ns", "x"), -EDN_ERROR_INVALID_ARGUMENT);
-#endif
     assert_uint_eq(c.len, 0);
     assert_int_eq(edn_emit_keyword_ns(em, "^ns", "^x"), 0);
     assert_int_eq(edn_emitter_finish(em), 0);

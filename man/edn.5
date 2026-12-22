@@ -208,8 +208,11 @@ the start of the token, so \fB:.5\fP and \fBns/.5\fP are valid in both builds.
 A symbol may contain any character except whitespace and commas, the
 delimiters \fB\(dq ( ) [ ] { } ; \e\fP and the characters \fB@ \(ga ~\fP\&. It may not
 contain \fB::\fP\&. Bytes outside ASCII are accepted, so symbols may
-use any Unicode letters. Without the Clojure extension \fB^\fP is an ordinary
-symbol character.
+use any Unicode letters.
+.sp
+A leading \fB^\fP is an error by default. With the \fIClojure extension\fP it
+introduces metadata. Elsewhere in a token, \fB^\fP is an ordinary character
+in both builds, as in \fBa^b\fP, \fB:^foo\fP and \fBns/^foo\fP\&.
 .sp
 A leading \fB#\fP starts a dispatch form, but \fB#\fP within a name is ordinary
 text. For example, \fBa#\fP and \fB:kw#kw\fP each form a single token.

@@ -40,6 +40,8 @@ static const char* identifier_start_error(const edn_name_t* id, bool keyword) {
     if (*first == ':')
         return "Invalid identifier";
 #ifndef EDN_ENABLE_CLOJURE_EXTENSION
+    if (!keyword && *first == '^')
+        return "A symbol cannot start with '^'";
     if (!keyword && *first == '.' && length > 1 && first[1] >= '0' && first[1] <= '9')
         return "A symbol cannot start with a dot followed by a digit";
 #endif

@@ -483,19 +483,14 @@ TEST(metadata_vector_chained) {
 #else
 
 TEST(metadata_disabled) {
-    /* When metadata is disabled, ^ should be treated as a symbol character */
-    edn_result_t result = edn_read("^test", 0);
-    assert(result.error == EDN_OK);
-    assert(result.value != NULL);
-    assert(edn_type(result.value) == EDN_TYPE_SYMBOL);
-
-    const char* name;
-    size_t len;
-    assert_true(edn_symbol_get(result.value, NULL, NULL, &name, &len));
-    assert_uint_eq(len, 5);
-    assert(strncmp(name, "^test", 5) == 0);
-
-    edn_free(result.value);
+    const char* inputs[] = {"^", "^test", "^ns/name", "^:private"};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        edn_result_t result = edn_read(inputs[i], 0);
+        assert(result.error == EDN_ERROR_INVALID_SYNTAX);
+        assert(result.value == NULL);
+        assert_uint_eq(result.error_start.offset, 0);
+        assert_uint_eq(result.error_end.offset, strlen(inputs[i]));
+    }
 }
 
 #endif

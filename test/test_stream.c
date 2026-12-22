@@ -253,6 +253,7 @@ static void compare_vector(const char* input) {
 }
 
 TEST(scalar_parity) {
+    compare_vector("[a^b :^foo ns/^foo]");
     compare_vector("[. .foo ..5 x.5 :.5 :.5/key ns/.5]");
     compare_vector("[ns/1 ns/#x ns/// :1/:x :#ns/a/b :^ns/^x]");
     check_splits("#ns/+1 #ns/a/b 1", 0, 0, "0#ns/+1 0#ns/a/b 01");
@@ -285,6 +286,9 @@ TEST(number_boundaries) {
 
 TEST(scalar_error_ranges) {
 #ifndef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_error("^foo x");
+    compare_error("^{:a 1} x");
+    compare_error("[#_ ^:private x]");
     compare_error(".5");
     compare_error("[0\n .5foo]");
     compare_error("[#_.0/ns 1]");
@@ -442,6 +446,7 @@ TEST(skip_metadata) {
 }
 
 TEST(clojure) {
+    check_splits("^foo x", 0, 0, "0^ 0foo 0x");
     check_splits("#:ns {:x ^:a [1/2]}", 0, 0, "0#:ns 0{ 1:x* 1^ 1:a 1[ 21/2 1] 0}");
     check_splits("[^:a #:ns {:x 1} 2]", 1, EDN_READER_SKIP_NEXT, "0[ 12 0]");
     check_splits("#:ns {:x 1} 2", 1, EDN_READER_SKIP_NEXT, "0#:ns 02");
