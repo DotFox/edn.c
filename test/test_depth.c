@@ -22,6 +22,7 @@
         (parser).error_message = NULL;                                 \
         (parser).reader_registry = NULL;                               \
         (parser).default_reader_mode = EDN_DEFAULT_READER_PASSTHROUGH; \
+        edn_collection_stack_init(&(parser));                          \
         (parser).discard_mode = false;                                 \
     } while (0)
 

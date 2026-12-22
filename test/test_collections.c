@@ -2,6 +2,7 @@
  * Test comprehensive collection examples
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "../include/edn.h"
@@ -214,6 +215,60 @@ TEST(parse_mixed_nesting) {
     edn_free(result.value);
 }
 
+TEST(parse_wide_nested_collections) {
+    char input[16384];
+    char numbers[4096];
+    char pairs[4096];
+    size_t n = 0;
+    for (int i = 0; i < 513; i++) {
+        n += snprintf(numbers + n, sizeof(numbers) - n, "%s%d", i ? " " : "", i);
+        assert(n < sizeof(numbers));
+    }
+    n = 0;
+    for (int i = 0; i < 300; i++) {
+        n += snprintf(pairs + n, sizeof(pairs) - n, "%s%d %d", i ? ", " : "", i, i + 1);
+        assert(n < sizeof(pairs));
+    }
+
+    /* Start the map just before, at and after a page boundary in the parent vector. */
+    for (int prefix = 253; prefix <= 257; prefix++) {
+        input[0] = '[';
+        for (int i = 0; i < prefix; i++) {
+            memcpy(input + 1 + 2 * i, "0 ", 2);
+        }
+        size_t pos = 1 + 2 * prefix;
+        n = snprintf(input + pos, sizeof(input) - pos, "{%s} (%s) #{%s} :end]", pairs, numbers,
+                     numbers);
+        assert(n < sizeof(input) - pos);
+
+        edn_result_t r = edn_read_document(input, pos + n);
+        assert(r.error == EDN_OK);
+        assert_uint_eq(edn_vector_count(r.value), prefix + 4);
+        char* written = edn_write(r.value);
+        assert_str_eq(written, input);
+        free(written);
+        edn_free(r.value);
+    }
+}
+
+TEST(duplicates_across_collection_pages) {
+    char input[4096] = "#{";
+    size_t n = 2;
+    for (int i = 0; i < 300; i++) {
+        n += snprintf(input + n, sizeof(input) - n, "%d ", i);
+        assert(n < sizeof(input) - 5);
+    }
+    memcpy(input + n, "0}", 3);
+    edn_result_t r = edn_read(input, 0);
+    assert(r.error == EDN_ERROR_DUPLICATE_ELEMENT);
+    assert(r.value == NULL);
+
+    memcpy(input + n, "0 1}", 5);
+    r = edn_read(input + 1, 0);
+    assert(r.error == EDN_ERROR_DUPLICATE_KEY);
+    assert(r.value == NULL);
+}
+
 int main(void) {
     printf("Running collection integration tests...\n");
 
@@ -226,6 +281,8 @@ int main(void) {
     RUN_TEST(parse_config_example);
     RUN_TEST(parse_deep_nesting);
     RUN_TEST(parse_mixed_nesting);
+    RUN_TEST(parse_wide_nested_collections);
+    RUN_TEST(duplicates_across_collection_pages);
 
     TEST_SUMMARY("collection integration");
 }

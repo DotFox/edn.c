@@ -17,8 +17,8 @@ EDN.C is a high-performance, zero-copy EDN (Extensible Data Notation) parser wri
 - **SIMD acceleration**: Vectorized operations for hot paths (whitespace, comments, identifiers)
 - **Zero-copy**: Minimize allocations by referencing input buffer where safe
 - **Lazy decoding**: Defer expensive operations (string unescaping) until accessed
-- **Arena allocation**: Single bulk allocation/deallocation eliminates malloc overhead
-- **Efficient data structures**: Sorted arrays with binary search for maps/sets
+- **Arena allocation**: Allocate values in blocks and release the whole tree with one call
+- **Efficient data structures**: Contiguous arrays with lazy indexes for large maps and sets
 
 **Results**: 1-30 ns per operation on modern hardware (Apple M1).
 
@@ -235,53 +235,26 @@ typedef struct {
 
 **Implementation**: `src/simd.c`, `src/identifier.c`
 
-### Collections: Efficient Storage
+### Collection storage
 
-**Lists**: Linked list (intrusive)
-```c
-typedef struct edn_list_node {
-    edn_value_t* value;
-    struct edn_list_node* next;
-} edn_list_node_t;
-```
-- Natural for Lisp-style processing
-- O(1) prepend
-- O(n) random access (acceptable for EDN)
+The parser shares a stack of pending items across lists, vectors, sets and
+maps. The first page holds 256 pointers inside the parser. When a page fills,
+the parser adds another page from the arena. Map keys and values always
+occupy adjacent slots on the same page.
 
-**Vectors**: Dynamic array
-```c
-typedef struct {
-    edn_value_t** elements;
-    size_t count;
-    size_t capacity;
-} edn_vector_t;
-```
-- O(1) random access
-- Growth strategy: double capacity when full
-- Arena-allocated elements array
+On a closing delimiter, the reader knows the final count. It allocates the
+collection and its pointer arrays together, then copies the pending items
+from the newest page backwards into their original positions. A nested
+collection consumes only its own items. Later collections can reuse emptied
+pages. This keeps the amount of temporary storage proportional to the maximum
+number of pending items during a parse.
 
-**Maps and Sets**: Sorted array + binary search
-```c
-typedef struct {
-    edn_value_t** keys;
-    edn_value_t** values;
-    size_t count;
-    size_t capacity;
-} edn_map_t;
-```
-- O(log n) lookup via binary search
-- Elements sorted during parsing (ensures uniqueness)
-- Duplicate detection: O(1) comparison with previous element
-- Trade-off: O(n) insertion during parsing, but EDN is parse-once
+Lists, vectors and sets preserve input order in a contiguous array. Maps
+store keys and values in parallel arrays. The reader checks maps and sets
+for duplicates during parsing. Lookups can build a hash index lazily for
+collections with more than 16 entries, leaving iteration order unchanged.
 
-**Why not hash tables?**
-- EDN maps are typically small (< 20 entries)
-- Binary search is fast for small n
-- No hash function overhead
-- Simpler implementation
-- Order-independent equality is easier (no hash collisions)
-
-**Implementation**: `src/collection.c`
+See `src/collection.c`, `src/uniqueness.c` and `src/equality.c`.
 
 ### Equality: Deep Structural Comparison
 

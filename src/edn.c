@@ -143,6 +143,7 @@ static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_
     }
 
     parser.discard_mode = false;
+    edn_collection_stack_init(&parser);
 
     bool reached_eof = false;
     result.value = edn_read_value_internal(&parser, &reached_eof);

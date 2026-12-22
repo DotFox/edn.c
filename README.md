@@ -606,7 +606,7 @@ EDN.C is designed for high performance with several optimizations:
 - **SIMD acceleration**: Vectorized whitespace scanning, comment skipping, and identifier parsing
 - **Zero-copy strings**: String values without escapes point directly into input buffer
 - **Lazy decoding**: Escape sequences are validated at read time but decoded only when accessed via `edn_string_get()`
-- **Arena allocation**: Single bulk allocation and deallocation eliminates malloc overhead
+- **Arena allocation**: The reader allocates values in blocks and stores each collection with its final pointer arrays in one arena allocation
 - **Efficient collections**: Maps and sets with more than 16 entries lazily build arena-owned hash indexes for lookups and equality, preserving iteration order. Small collections, collections with external keys or elements (including nested ones), and allocation failures use linear scans. The decoded-string convenience lookup `edn_map_get_string_key()` also uses a linear scan.
 
 **Typical performance on Apple M1** (from microbenchmarks):
@@ -632,8 +632,9 @@ The individual targets are
 calls made by the library. Requested bytes include each new allocation size
 in full. `Req/B` divides that total by input bytes. Peak is the maximum sum of
 live requests. Retained is the sum just before `edn_free()`. Arena used includes
-alignment padding and superseded collection storage within those blocks.
-These figures exclude the input buffer, allocator overhead and OS memory use.
+alignment padding and any extra pages used to build collections. The first
+256 temporary pointers live on the parser's stack. These figures exclude
+stack space, the input buffer, allocator overhead and OS memory use.
 The benchmark fails if any tracked bytes remain after cleanup.
 
 **Lookup.** The first lookup uses a fresh map for every call and includes

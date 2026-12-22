@@ -328,6 +328,15 @@ static inline void edn_string_set_has_escapes(edn_value_t* value, bool has_escap
     }
 }
 
+enum { EDN_COLLECTION_PAGE_SIZE = 256 };
+
+typedef struct edn_collection_page {
+    struct edn_collection_page* prev;
+    struct edn_collection_page* next;
+    size_t used;
+    edn_value_t* items[EDN_COLLECTION_PAGE_SIZE];
+} edn_collection_page_t;
+
 /* Parser state */
 typedef struct {
     const char* input;
@@ -345,7 +354,16 @@ typedef struct {
     edn_default_reader_mode_t default_reader_mode;
     /* Discard mode - when true, readers are not invoked */
     bool discard_mode;
+    edn_collection_page_t* page;
+    edn_collection_page_t local_page;
 } edn_parser_t;
+
+static inline void edn_collection_stack_init(edn_parser_t* parser) {
+    parser->page = &parser->local_page;
+    parser->page->prev = NULL;
+    parser->page->next = NULL;
+    parser->page->used = 0;
+}
 
 /**
  * Set parser error state in one call.
@@ -396,8 +414,13 @@ edn_arena_t* edn_arena_create(void);
 void edn_arena_destroy(edn_arena_t* arena);
 void* edn_arena_alloc(edn_arena_t* arena, size_t size);
 
-static inline edn_value_t* edn_arena_alloc_value(edn_arena_t* arena) {
-    edn_value_t* value = (edn_value_t*) edn_arena_alloc(arena, sizeof(edn_value_t));
+static inline edn_value_t* edn_arena_alloc_value_with_items(edn_arena_t* arena, size_t count,
+                                                            size_t width) {
+    if (count > (SIZE_MAX - sizeof(edn_value_t)) / sizeof(edn_value_t*) / width) {
+        return NULL;
+    }
+    size_t size = sizeof(edn_value_t) + count * width * sizeof(edn_value_t*);
+    edn_value_t* value = edn_arena_alloc(arena, size);
     if (value) {
         value->cached_hash = 0;
         value->as.map.index = NULL;
@@ -409,6 +432,10 @@ static inline edn_value_t* edn_arena_alloc_value(edn_arena_t* arena) {
 #endif
     }
     return value;
+}
+
+static inline edn_value_t* edn_arena_alloc_value(edn_arena_t* arena) {
+    return edn_arena_alloc_value_with_items(arena, 0, 1);
 }
 
 /**
