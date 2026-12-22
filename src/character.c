@@ -64,17 +64,6 @@ static bool parse_octal_escape(const char* ptr, const char* end, uint32_t* codep
 }
 #endif
 
-static bool is_valid_single_char(char c) {
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r'
-#ifdef EDN_ENABLE_CLOJURE_EXTENSION
-        || c == '\f' || c == '\b'
-#endif
-    ) {
-        return false;
-    }
-    return true;
-}
-
 size_t edn_decode_utf8_char(const char* ptr, const char* end, uint32_t* codepoint) {
     const unsigned char* p = (const unsigned char*) ptr;
     size_t available = (size_t) (end - ptr);
@@ -194,11 +183,13 @@ edn_value_t* edn_read_character(edn_parser_t* parser) {
         }
         ptr += length;
     } else {
-        if (!is_valid_single_char(*ptr)) {
+#ifndef EDN_ENABLE_CLOJURE_EXTENSION
+        if (*ptr != ',' && edn_is_whitespace((unsigned char) *ptr)) {
             edn_parser_set_error(parser, EDN_ERROR_INVALID_CHARACTER,
                                  "Unsupported character literal", start, ptr + 1);
             return NULL;
         }
+#endif
         codepoint = (uint32_t) (unsigned char) *ptr;
         ptr++;
     }

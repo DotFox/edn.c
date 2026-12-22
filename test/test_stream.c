@@ -258,7 +258,21 @@ static void compare_vector(const char* input) {
     edn_free(tree.value);
 }
 
+TEST(literal_whitespace) {
+    compare_vector("[\\, \\u000B \\u000C \\u001C]");
+    const char whitespace[] = " \t\n\v\f\r\x1C\x1D\x1E\x1F";
+    for (size_t i = 0; i < sizeof(whitespace) - 1; i++) {
+        const char input[] = {'[', '\\', whitespace[i], ' ', '1', ']', '\0'};
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        compare_vector(input);
+#else
+        compare_error(input);
+#endif
+    }
+}
+
 TEST(scalar_parity) {
+    compare_vector("[\\\b \\u0008 \\b]");
     compare_vector("[\\^ \"a^b\"]");
     compare_vector("[. .foo ..5 x.5 :.5 :.5/key ns/.5]");
     compare_vector("[ns/1 ns/#x ns/// :1/:x :#ns/a/b]");
@@ -559,6 +573,7 @@ int main(void) {
     RUN_TEST(boundaries);
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
+    RUN_TEST(literal_whitespace);
     RUN_TEST(scalar_parity);
     RUN_TEST(nul_in_identifier);
     RUN_TEST(trailing_colon);

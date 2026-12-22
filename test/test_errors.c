@@ -398,46 +398,6 @@ TEST(character_invalid_unicode_out_of_range) {
 #endif
 }
 
-TEST(character_unsupported_whitespace_space) {
-    /* Input: "\ " - space is not a valid single character literal */
-    edn_result_t result = edn_read("\\ ", 0);
-    assert(result.value == NULL);
-    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
-    assert_str_eq(result.error_message, "Unsupported character literal");
-    assert_uint_eq(result.error_start.offset, 0);
-    assert_uint_eq(result.error_end.offset, 2);
-}
-
-TEST(character_unsupported_whitespace_tab) {
-    /* Input: "\<tab>" - tab is not a valid single character literal */
-    edn_result_t result = edn_read("\\\t", 0);
-    assert(result.value == NULL);
-    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
-    assert_str_eq(result.error_message, "Unsupported character literal");
-    assert_uint_eq(result.error_start.offset, 0);
-    assert_uint_eq(result.error_end.offset, 2);
-}
-
-TEST(character_unsupported_whitespace_newline) {
-    /* Input: "\<newline>" - newline is not a valid single character literal */
-    edn_result_t result = edn_read("\\\n", 0);
-    assert(result.value == NULL);
-    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
-    assert_str_eq(result.error_message, "Unsupported character literal");
-    assert_uint_eq(result.error_start.offset, 0);
-    assert_uint_eq(result.error_end.offset, 2);
-}
-
-TEST(character_unsupported_whitespace_return) {
-    /* Input: "\<return>" - carriage return is not a valid single character literal */
-    edn_result_t result = edn_read("\\\r", 0);
-    assert(result.value == NULL);
-    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
-    assert_str_eq(result.error_message, "Unsupported character literal");
-    assert_uint_eq(result.error_start.offset, 0);
-    assert_uint_eq(result.error_end.offset, 2);
-}
-
 TEST(character_missing_delimiter_after) {
     /* Input: "\abc" - character literal must be followed by delimiter */
     edn_result_t result = edn_read("\\abc", 0);
@@ -512,26 +472,6 @@ TEST(character_octal_trailing_invalid_digit) {
     assert(result.error == EDN_ERROR_INVALID_CHARACTER);
     assert_str_eq(result.error_message, "Invalid octal escape sequence in character literal");
     assert_uint_eq(result.error_start.offset, 0);
-}
-
-TEST(character_unsupported_whitespace_formfeed) {
-    /* Input: "\<formfeed>" - formfeed byte is not a valid single character literal */
-    edn_result_t result = edn_read("\\\f", 0);
-    assert(result.value == NULL);
-    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
-    assert_str_eq(result.error_message, "Unsupported character literal");
-    assert_uint_eq(result.error_start.offset, 0);
-    assert_uint_eq(result.error_end.offset, 2);
-}
-
-TEST(character_unsupported_whitespace_backspace) {
-    /* Input: "\<backspace>" - backspace byte is not a valid single character literal */
-    edn_result_t result = edn_read("\\\b", 0);
-    assert(result.value == NULL);
-    assert(result.error == EDN_ERROR_INVALID_CHARACTER);
-    assert_str_eq(result.error_message, "Unsupported character literal");
-    assert_uint_eq(result.error_start.offset, 0);
-    assert_uint_eq(result.error_end.offset, 2);
 }
 
 TEST(character_octal_in_vector_invalid) {
@@ -850,10 +790,6 @@ int main(void) {
     RUN_TEST(character_invalid_unicode_too_short);
     RUN_TEST(character_invalid_unicode_bad_hex);
     RUN_TEST(character_invalid_unicode_out_of_range);
-    RUN_TEST(character_unsupported_whitespace_space);
-    RUN_TEST(character_unsupported_whitespace_tab);
-    RUN_TEST(character_unsupported_whitespace_newline);
-    RUN_TEST(character_unsupported_whitespace_return);
     RUN_TEST(character_missing_delimiter_after);
     RUN_TEST(character_invalid_named_partial);
     RUN_TEST(character_in_vector_invalid);
@@ -865,8 +801,6 @@ int main(void) {
     RUN_TEST(character_octal_invalid_digit_9);
     RUN_TEST(character_octal_overflow);
     RUN_TEST(character_octal_trailing_invalid_digit);
-    RUN_TEST(character_unsupported_whitespace_formfeed);
-    RUN_TEST(character_unsupported_whitespace_backspace);
     RUN_TEST(character_octal_in_vector_invalid);
     RUN_TEST(character_octal_in_map_key_invalid);
 #endif

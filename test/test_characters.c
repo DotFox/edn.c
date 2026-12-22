@@ -360,16 +360,34 @@ TEST(single_u_not_hex) {
     edn_free(result.value);
 }
 
-TEST(invalid_whitespace_space) {
-    edn_result_t result = edn_read("\\ ", 0);
-    assert(result.error != EDN_OK);
-    assert(result.value == NULL);
+TEST(literal_backspace) {
+    edn_result_t result = edn_read("\\\b", 0);
+    assert(result.error == EDN_OK);
+    uint32_t codepoint;
+    assert(edn_character_get(result.value, &codepoint));
+    assert_uint_eq(codepoint, 0x08);
+    edn_free(result.value);
 }
 
-TEST(invalid_whitespace_tab) {
-    edn_result_t result = edn_read("\\\t", 0);
-    assert(result.error != EDN_OK);
-    assert(result.value == NULL);
+TEST(literal_whitespace) {
+    const char whitespace[] = " \t\n\v\f\r\x1C\x1D\x1E\x1F";
+    for (size_t i = 0; i < sizeof(whitespace) - 1; i++) {
+        const char input[] = {'\\', whitespace[i]};
+        edn_result_t result = edn_read(input, sizeof(input));
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        assert(result.error == EDN_OK);
+        uint32_t codepoint;
+        assert(edn_character_get(result.value, &codepoint));
+        assert_uint_eq(codepoint, whitespace[i]);
+        edn_free(result.value);
+#else
+        assert(result.value == NULL);
+        assert(result.error == EDN_ERROR_INVALID_CHARACTER);
+        assert_str_eq(result.error_message, "Unsupported character literal");
+        assert_uint_eq(result.error_start.offset, 0);
+        assert_uint_eq(result.error_end.offset, sizeof(input));
+#endif
+    }
 }
 
 TEST(api_wrong_type) {
@@ -815,8 +833,8 @@ int main(void) {
     RUN_TEST(invalid_unicode_bad_hex);
     RUN_TEST(single_u_no_hex);
     RUN_TEST(single_u_not_hex);
-    RUN_TEST(invalid_whitespace_space);
-    RUN_TEST(invalid_whitespace_tab);
+    RUN_TEST(literal_backspace);
+    RUN_TEST(literal_whitespace);
     RUN_TEST(api_wrong_type);
     RUN_TEST(api_null_value);
     RUN_TEST(api_null_out);

@@ -170,8 +170,11 @@ name, or by a code:
 
 ``\a``, ``\(``, ``\\``, ``\é``
    The character itself. A character outside ASCII is given in UTF-8 and
-   must be a well-formed sequence. A space, tab, line feed or carriage
-   return cannot follow the backslash.
+   must be a well-formed sequence. Both builds accept ``\,`` for a comma
+   and a backslash followed by a literal backspace (U+0008).
+   Only the *Clojure extension* accepts a literal space, tab, line feed,
+   vertical tab, form feed, carriage return or U+001C to U+001F directly
+   after the backslash.
 
 ``\newline``, ``\return``, ``\space``, ``\tab``
    The named characters.
