@@ -78,7 +78,7 @@ static stream_mode_t stream_mode(const edn_reader_t* r) {
     return frame->skip == EDN_READER_CONTINUE ? frame->mode : STREAM_SKIP;
 }
 
-static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
+static bool stream_check_depth(edn_reader_t* r, stream_kind_t kind) {
     if (r->top == r->max_depth) {
         stream_error(r, EDN_ERROR_MAX_DEPTH_EXCEEDED, "Maximum nesting depth exceeded");
         edn_error_position_t at = r->pos;
@@ -92,6 +92,12 @@ static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
         r->result.error_start = r->result.error_end = at;
         return false;
     }
+    return true;
+}
+
+static bool stream_push(edn_reader_t* r, stream_kind_t kind, edn_type_t type) {
+    if (!stream_check_depth(r, kind))
+        return false;
     if (r->top + 1 == r->capacity) {
         size_t n = r->capacity * 2;
         stream_frame_t* frames =
@@ -286,10 +292,12 @@ static void stream_advance(edn_reader_t* r, char c) {
 }
 
 static void stream_size_error(edn_reader_t* r, const char* segment) {
-    /* Locate the first excess byte independently of the caller's chunk size. */
-    r->pos = r->start;
-    for (size_t i = 0; i <= r->max_token_size; i++)
-        stream_advance(r, i < r->length ? r->token[i] : segment[i - r->length]);
+    /* Text block lookahead can extend past the first excess byte. */
+    if (r->pos.offset - r->start.offset > r->max_token_size + 1) {
+        r->pos = r->start;
+        for (size_t i = 0; i <= r->max_token_size; i++)
+            stream_advance(r, i < r->length ? r->token[i] : segment[i - r->length]);
+    }
     stream_error(r, EDN_ERROR_TOKEN_TOO_LARGE, "Token exceeds maximum size");
 }
 
@@ -299,8 +307,11 @@ static void stream_trim(edn_reader_t* r) {
         r->token = NULL;
         r->allocated = 0;
     }
-    if (r->scalars->arena->first->next) {
-        edn_context_set_retention_limit(r->scalars, r->retention_limit - r->allocated);
+    edn_arena_t* arena = r->scalars->arena;
+    size_t budget = r->retention_limit - r->allocated;
+    if (arena->current != arena->first ||
+        (arena->first->next && arena->retention_limit != budget)) {
+        edn_context_set_retention_limit(r->scalars, budget);
         edn_context_reset(r->scalars);
     }
 }
@@ -352,7 +363,8 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     stream_state_t state = r->state;
     r->state = STREAM_IDLE;
     edn_value_t* value = NULL;
-    if (stream_mode(r) != STREAM_SKIP) {
+    stream_mode_t mode = stream_mode(r);
+    if (mode != STREAM_SKIP) {
         if (r->length) {
             if (!stream_save(r, data, n))
                 return;
@@ -384,7 +396,7 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     if (state == STREAM_TAG) {
         if (value && value->type != EDN_TYPE_SYMBOL) {
             stream_error(r, EDN_ERROR_INVALID_SYNTAX, "Tagged literal must be a symbol");
-        } else if (stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL) && stream_mode(r) == STREAM_DELIVER) {
+        } else if (mode == STREAM_DELIVER) {
             stream_event(r, EDN_EVENT_TAG, value->type, value, false, r->start);
         }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
@@ -401,7 +413,8 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
     } else {
         stream_complete(r, EDN_EVENT_VALUE, edn_type(value), value, r->start);
     }
-    stream_trim(r);
+    if (mode != STREAM_SKIP)
+        stream_trim(r);
 }
 
 static void stream_dispatch(edn_reader_t* r, unsigned char c) {
@@ -421,6 +434,8 @@ static void stream_dispatch(edn_reader_t* r, unsigned char c) {
     } else if (c == ':') {
         r->state = STREAM_NAMESPACE;
 #endif
+    } else if (!stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL)) {
+        return;
     } else if (is_tag_start(c)) {
         r->state = STREAM_TAG;
     } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',') {
@@ -485,10 +500,20 @@ static void stream_start(edn_reader_t* r, unsigned char c) {
     }
 }
 
+/* One byte of lookahead distinguishes a delimiter from an oversized token. */
+static inline const char* stream_scan_limit(const edn_reader_t* r, const char* p, const char* end) {
+    if (r->max_token_size == PTRDIFF_MAX || stream_mode(r) == STREAM_SKIP)
+        return end;
+    size_t used = r->pos.offset - r->start.offset;
+    size_t remaining = used > r->max_token_size ? 0 : r->max_token_size - used + 1;
+    return (size_t) (end - p) > remaining ? p + remaining : end;
+}
+
 static const char* stream_string(edn_reader_t* r, const char* p, const char* end,
                                  const char* segment) {
-    const char* quote = edn_simd_find_quote(p, end, NULL);
-    const char* limit = quote ? quote + 1 : end;
+    const char* scan_end = stream_scan_limit(r, p, end);
+    const char* quote = edn_simd_find_quote(p, scan_end, NULL);
+    const char* limit = quote ? quote + 1 : scan_end;
     const char* line = p;
     const char* lf;
     while ((lf = memchr(line, '\n', (size_t) (limit - line)))) {
@@ -500,6 +525,8 @@ static const char* stream_string(edn_reader_t* r, const char* p, const char* end
     r->pos.column += (size_t) (limit - line);
     if (quote) {
         stream_token(r, segment, (size_t) (limit - segment));
+    } else if (scan_end != end) {
+        stream_size_error(r, segment);
     } else {
         /* The next chunk starts with an escaped byte after an odd run of backslashes. */
         const char* tail = end;
@@ -565,7 +592,8 @@ static void stream_scan(edn_reader_t* r, const char* p, const char* end) {
 #endif
             case STREAM_ATOM: {
                 const char* first = p;
-                while (p < end && !is_delimiter((unsigned char) *p))
+                const char* limit = stream_scan_limit(r, p, end);
+                while (p < limit && !is_delimiter((unsigned char) *p))
                     p++;
                 r->pos.offset += (size_t) (p - first);
                 r->pos.column += (size_t) (p - first);
@@ -602,6 +630,8 @@ static void stream_scan(edn_reader_t* r, const char* p, const char* end) {
                     r->escaped = false;
                     r->state = STREAM_BLOCK;
                     stream_advance(r, *p++);
+                    if (r->max_token_size < 4 && stream_mode(r) != STREAM_SKIP)
+                        stream_size_error(r, segment);
                 } else {
                     stream_empty_string(r);
                     segment = p;
@@ -609,7 +639,14 @@ static void stream_scan(edn_reader_t* r, const char* p, const char* end) {
                 break;
             case STREAM_BLOCK:
                 stream_advance(r, *p++);
-                if (c != '"') {
+                if (r->pos.offset - r->start.offset > r->max_token_size &&
+                    stream_mode(r) != STREAM_SKIP) {
+                    stream_size_error(r, segment);
+                } else if (c == '\n' && r->pos.line - r->start.line > EDN_TEXT_BLOCK_MAX_LINES &&
+                           stream_mode(r) != STREAM_SKIP) {
+                    stream_error(r, EDN_ERROR_INVALID_STRING,
+                                 "Text block exceeds maximum line count");
+                } else if (c != '"') {
                     r->quotes = 0;
                     r->escaped = c == '\\';
                 } else if (++r->quotes == 3) {
@@ -649,7 +686,8 @@ static void stream_eof(edn_reader_t* r) {
                          "Unexpected end of input in character literal");
             return;
         case STREAM_HASH:
-            stream_missing(r, r->pos);
+            if (stream_check_depth(r, FRAME_PREFIX))
+                stream_missing(r, r->pos);
             return;
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
         case STREAM_BLOCK:

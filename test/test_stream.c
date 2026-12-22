@@ -3,6 +3,9 @@
 #include <string.h>
 
 #include "../include/edn.h"
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+#include "../src/edn_internal.h"
+#endif
 #include "test_framework.h"
 
 typedef struct {
@@ -329,7 +332,35 @@ static void check_limit(const char* input, size_t limit, size_t error_start, boo
     }
 }
 
+TEST(tag_depth) {
+    const char* inputs[] = {"[#tag 1]", "[#true 0]", "[#1]", "[# ", "[#"};
+    edn_parse_options_t opts = {.max_depth = 1};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        const char* input = inputs[i];
+        edn_result_t expected = edn_read_with_options(input, 0, &opts);
+        assert(expected.error == EDN_ERROR_MAX_DEPTH_EXCEEDED);
+        capture_t capture = {.input = input};
+        edn_reader_t* reader = edn_reader_create(capture_event, &capture, 1);
+        assert(reader);
+        assert(!edn_reader_feed(reader, input, 2).error);
+        edn_result_t result =
+            input[2] ? edn_reader_feed(reader, input + 2, 1) : edn_reader_finish(reader);
+        edn_reader_destroy(reader);
+        assert_int_eq(result.error, expected.error);
+        assert_uint_eq(result.error_start.offset, expected.error_start.offset);
+        assert_uint_eq(result.error_end.offset, expected.error_end.offset);
+    }
+    capture_t capture = {.input = "[##Inf]"};
+    edn_reader_options_t options = {.max_depth = 1};
+    assert(!read_split(&capture, 2, &options).error);
+}
+
 TEST(token_limits) {
+    check_limit("\"abc\\\"defghijk\"", 4, 0, false);
+    check_limit("\"abc\\\"defghijk\"", 5, 0, false);
+    check_limit("[#abc 1]", 1, 1, false);
+    check_limit("[\\abc]", 1, 1, false);
+    check_limit("123456789012345", 4, 0, false);
     check_limit("[123 456]", 3, SIZE_MAX, false);
     check_limit("[1234]", 3, 1, false);
     check_limit("#_12345 6", 3, 2, false);
@@ -396,6 +427,24 @@ TEST(clojure) {
 #endif
 
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+TEST(text_block_limit) {
+    char lines[4096];
+    memset(lines, '\n', sizeof(lines));
+    capture_t capture = {.input = ""};
+    edn_reader_t* reader = edn_reader_create(capture_event, &capture, 0);
+    assert(reader);
+    assert(!edn_reader_feed(reader, "\"\"\"\n", 4).error);
+    for (size_t i = 0; i < EDN_TEXT_BLOCK_MAX_LINES / sizeof(lines) - 1; i++)
+        assert(!edn_reader_feed(reader, lines, sizeof(lines)).error);
+    assert(!edn_reader_feed(reader, lines, sizeof(lines) - 1).error);
+    edn_result_t r = edn_reader_feed(reader, lines, sizeof(lines));
+    edn_reader_destroy(reader);
+    assert(r.error == EDN_ERROR_INVALID_STRING);
+    assert_str_eq(r.error_message, "Text block exceeds maximum line count");
+    assert_uint_eq(r.error_start.offset, 0);
+    assert_uint_eq(r.error_end.offset, 4 + EDN_TEXT_BLOCK_MAX_LINES);
+}
+
 TEST(text_block) {
     compare_error("\"\"\"\n");
     compare_error("\"\"\"\nhello\n");
@@ -417,6 +466,7 @@ int main(void) {
     RUN_TEST(scalar_error_ranges);
     RUN_TEST(structural_errors);
     RUN_TEST(discard_validation);
+    RUN_TEST(tag_depth);
     RUN_TEST(token_limits);
     RUN_TEST(errors);
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
@@ -424,6 +474,7 @@ int main(void) {
     RUN_TEST(clojure);
 #endif
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    RUN_TEST(text_block_limit);
     RUN_TEST(text_block);
 #endif
     TEST_SUMMARY("incremental reader");
