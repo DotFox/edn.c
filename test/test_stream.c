@@ -12,6 +12,8 @@ typedef struct {
     size_t action_at;
     edn_reader_action_t action;
     bool ranges;
+    const edn_value_t* vector;
+    size_t index;
 } capture_t;
 
 static void check_position(const char* input, edn_error_position_t pos) {
@@ -47,14 +49,24 @@ static void record_event(const edn_event_t* e, capture_t* capture) {
         assert_uint_eq(start, e->start.offset + (e->kind != EDN_EVENT_VALUE));
         assert_uint_eq(end, e->end.offset);
         assert(e->type == edn_type(e->value));
-        edn_result_t expected = edn_read_document(capture->input + start, end - start);
-        assert(expected.error == EDN_OK);
-        char* want = edn_write(expected.value);
+        edn_value_t* expected;
+        if (capture->vector) {
+            expected = edn_vector_get(capture->vector, capture->index++);
+            size_t first, last;
+            assert(edn_source_position(expected, &first, &last));
+            assert_uint_eq(first, start);
+            assert_uint_eq(last, end);
+        } else {
+            expected = edn_read_document(capture->input + start, end - start).value;
+        }
+        assert(expected && edn_type(expected) == e->type);
+        char* want = edn_write(expected);
         char* got = edn_write(e->value);
         assert_str_eq(got, want);
         free(got);
         free(want);
-        edn_free(expected.value);
+        if (!capture->vector)
+            edn_free(expected);
     } else if (e->kind == EDN_EVENT_BEGIN || e->kind == EDN_EVENT_END) {
         bool begin = e->kind == EDN_EVENT_BEGIN;
         switch (e->type) {
@@ -98,28 +110,37 @@ static edn_reader_action_t capture_event(const edn_event_t* e, void* context) {
     return capture->events == capture->action_at ? capture->action : EDN_READER_CONTINUE;
 }
 
+static edn_result_t read_split(capture_t* capture, size_t split,
+                               const edn_reader_options_t* options) {
+    const char* input = capture->input;
+    size_t length = strlen(input);
+    edn_reader_t* reader = edn_reader_create_with_options(capture_event, capture, options);
+    edn_result_t result = {0};
+    if (!split) {
+        for (size_t i = 0; i < length && !result.error; i++) {
+            char byte = input[i];
+            result = edn_reader_feed(reader, &byte, 1);
+        }
+    } else {
+        result = edn_reader_feed(reader, input, split);
+        if (!result.error)
+            result = edn_reader_feed(reader, NULL, 0);
+        if (!result.error)
+            result = edn_reader_feed(reader, input + split, length - split);
+    }
+    if (!result.error)
+        result = edn_reader_finish(reader);
+    edn_reader_destroy(reader);
+    return result;
+}
+
 static void check_events(const char* input, size_t at, edn_reader_action_t action,
                          const char* expected, bool ranges) {
     size_t length = strlen(input);
     for (size_t split = 0; split <= length; split++) {
         capture_t capture = {.input = input, .action_at = at, .action = action, .ranges = ranges};
-        edn_reader_options_t options = {.struct_size = sizeof(options), .report_skips = true};
-        edn_reader_t* reader =
-            ranges ? edn_reader_create_with_options(capture_event, &capture, &options)
-                   : edn_reader_create(capture_event, &capture, 0);
-        assert(reader);
-        if (!split) {
-            for (size_t i = 0; i < length; i++) {
-                char byte = input[i];
-                assert(edn_reader_feed(reader, &byte, 1).error == EDN_OK);
-            }
-        } else {
-            assert(edn_reader_feed(reader, input, split).error == EDN_OK);
-            assert(edn_reader_feed(reader, NULL, 0).error == EDN_OK);
-            assert(edn_reader_feed(reader, input + split, length - split).error == EDN_OK);
-        }
-        assert(edn_reader_finish(reader).error == EDN_OK);
-        edn_reader_destroy(reader);
+        edn_reader_options_t options = {.struct_size = sizeof(options), .report_skips = ranges};
+        assert(read_split(&capture, split, &options).error == EDN_OK);
         assert_str_eq(capture.text, expected);
     }
 }
@@ -196,26 +217,48 @@ TEST(skip_remainder) {
 
 static edn_result_t read_bytes(const char* input, edn_reader_action_t action) {
     capture_t capture = {.input = input, .action_at = 1, .action = action};
-    edn_reader_t* reader = edn_reader_create(capture_event, &capture, 3);
-    edn_result_t result = {0};
-    for (size_t i = 0; input[i] && !result.error; i++)
-        result = edn_reader_feed(reader, input + i, 1);
-    if (!result.error)
-        result = edn_reader_finish(reader);
-    edn_reader_destroy(reader);
-    return result;
+    edn_reader_options_t options = {.max_depth = 3};
+    return read_split(&capture, 0, &options);
 }
 
 static void compare_error(const char* input) {
     edn_result_t expected = edn_read_document(input, 0);
     assert(expected.error != EDN_OK);
-    edn_result_t got = read_bytes(input, EDN_READER_CONTINUE);
-    assert(got.error == expected.error);
-    assert_str_eq(got.error_message, expected.error_message);
-    assert_uint_eq(got.error_start.offset, expected.error_start.offset);
-    assert_uint_eq(got.error_end.offset, expected.error_end.offset);
-    check_position(input, got.error_start);
-    check_position(input, got.error_end);
+    for (size_t split = 0; split <= strlen(input); split++) {
+        capture_t capture = {.input = input};
+        edn_result_t got = read_split(&capture, split, NULL);
+        assert(got.error == expected.error);
+        assert_str_eq(got.error_message, expected.error_message);
+        assert_uint_eq(got.error_start.offset, expected.error_start.offset);
+        assert_uint_eq(got.error_end.offset, expected.error_end.offset);
+        check_position(input, got.error_start);
+        check_position(input, got.error_end);
+    }
+}
+
+static void compare_vector(const char* input) {
+    edn_result_t tree = edn_read_document(input, 0);
+    assert(tree.error == EDN_OK && edn_type(tree.value) == EDN_TYPE_VECTOR);
+    for (size_t split = 0; split <= strlen(input); split++) {
+        capture_t capture = {.input = input, .vector = tree.value};
+        edn_result_t got = read_split(&capture, split, NULL);
+        assert(got.error == EDN_OK);
+        assert_uint_eq(capture.index, edn_vector_count(tree.value));
+        assert_uint_eq(capture.events, capture.index + 2);
+    }
+    edn_free(tree.value);
+}
+
+TEST(scalar_parity) {
+    compare_vector("[nil true false :x y/z #_#tag [1] 0 -12 +4.5e-2 12N 3M ##Inf ##-Inf ##NaN]");
+    compare_vector("[\\] \\; \\newline \\u03bb \"a\\\"b\" \"\" \"abc\nxyz\" ; tail\n]");
+    compare_vector("[+, - \\x :ns/keyword \"x\\\\\" 1234]");
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    compare_vector("[2/3 16rff 0x11 \\o123 \"\\u03bb\"]");
+#endif
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    compare_vector("[1_000 \"\"\"\n  string\n  \"\"\"]");
+#endif
 }
 
 TEST(structural_errors) {
@@ -258,14 +301,7 @@ static void check_limit(const char* input, size_t limit, size_t error_start, boo
     for (size_t split = 0; split <= length; split++) {
         capture_t capture = {
             .input = input, .action_at = skip ? 1 : 0, .action = EDN_READER_SKIP_NEXT};
-        edn_reader_t* reader = edn_reader_create_with_options(capture_event, &capture, &options);
-        assert(reader);
-        edn_result_t r = edn_reader_feed(reader, input, split);
-        if (!r.error)
-            r = edn_reader_feed(reader, input + split, length - split);
-        if (!r.error)
-            r = edn_reader_finish(reader);
-        edn_reader_destroy(reader);
+        edn_result_t r = read_split(&capture, split, &options);
         if (error_start == SIZE_MAX) {
             assert(r.error == EDN_OK);
         } else {
@@ -356,6 +392,7 @@ int main(void) {
     RUN_TEST(boundaries);
     RUN_TEST(skip_form);
     RUN_TEST(skip_remainder);
+    RUN_TEST(scalar_parity);
     RUN_TEST(structural_errors);
     RUN_TEST(discard_validation);
     RUN_TEST(token_limits);
