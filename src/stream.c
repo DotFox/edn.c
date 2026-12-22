@@ -79,8 +79,9 @@ static stream_mode_t stream_mode(const edn_reader_t* r) {
 }
 
 static bool stream_check_depth(edn_reader_t* r, stream_kind_t kind) {
-    if (r->top == r->max_depth) {
-        stream_error(r, EDN_ERROR_MAX_DEPTH_EXCEEDED, "Maximum nesting depth exceeded");
+    const char* error = edn_depth_error(r->top, r->max_depth);
+    if (error) {
+        stream_error(r, EDN_ERROR_MAX_DEPTH_EXCEEDED, error);
         edn_error_position_t at = r->pos;
         if (kind == FRAME_DISCARD)
             at = r->start;
@@ -418,40 +419,48 @@ static void stream_token(edn_reader_t* r, const char* data, size_t n) {
 }
 
 static void stream_dispatch(edn_reader_t* r, unsigned char c) {
-    if (c == '_' || c == '{') {
-        r->state = STREAM_IDLE;
-        if (r->length) {
-            r->length = 0;
-            stream_trim(r);
-        }
-        if (c == '_')
-            stream_push(r, FRAME_DISCARD, EDN_TYPE_NIL);
-        else
-            stream_open(r, EDN_TYPE_SET);
-    } else if (c == '#') {
-        r->state = STREAM_ATOM;
+    edn_hash_kind_t kind = edn_hash_dispatch(c);
+    switch (kind) {
+        case EDN_HASH_DISCARD:
+        case EDN_HASH_SET:
+            r->state = STREAM_IDLE;
+            if (r->length) {
+                r->length = 0;
+                stream_trim(r);
+            }
+            if (kind == EDN_HASH_DISCARD)
+                stream_push(r, FRAME_DISCARD, EDN_TYPE_NIL);
+            else
+                stream_open(r, EDN_TYPE_SET);
+            break;
+        case EDN_HASH_SYMBOLIC:
+            r->state = STREAM_ATOM;
+            break;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    } else if (c == ':') {
-        r->state = STREAM_NAMESPACE;
+        case EDN_HASH_NAMESPACE:
+            r->state = STREAM_NAMESPACE;
+            break;
 #endif
-    } else if (!stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL)) {
-        return;
-    } else if (is_tag_start(c)) {
-        r->state = STREAM_TAG;
-    } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',') {
-        stream_error(r, EDN_ERROR_INVALID_SYNTAX,
-                     "Tagged literal tag must immediately follow '#' (no whitespace allowed)");
-        r->result.error_end = r->start;
-        r->result.error_end.offset++;
-        r->result.error_end.column++;
-    } else {
-        stream_error(r, EDN_ERROR_INVALID_SYNTAX,
-                     "Tag must be a symbol starting with an alphabetic character");
+        case EDN_HASH_TAG: {
+            if (!stream_push(r, FRAME_PREFIX, EDN_TYPE_NIL))
+                return;
+            size_t length;
+            const char* error = edn_tag_start_error(c, &length);
+            if (error) {
+                stream_error(r, EDN_ERROR_INVALID_SYNTAX, error);
+                r->result.error_end = r->start;
+                r->result.error_end.offset += length;
+                r->result.error_end.column += length;
+                return;
+            }
+            r->state = STREAM_TAG;
+            break;
+        }
     }
 }
 
 static void stream_start(edn_reader_t* r, unsigned char c) {
-    if (c == ',' || (c >= 9 && c <= 13) || (c >= 28 && c <= 32))
+    if (edn_is_whitespace(c))
         return;
     if (c == ';') {
         r->state = STREAM_COMMENT;
@@ -465,32 +474,30 @@ static void stream_start(edn_reader_t* r, unsigned char c) {
         return;
     }
 #endif
-    switch (c) {
-        case '(':
+    switch (edn_char_type(c)) {
+        case CHAR_TYPE_LIST_OPEN:
             stream_open(r, EDN_TYPE_LIST);
             break;
-        case '[':
+        case CHAR_TYPE_VECTOR_OPEN:
             stream_open(r, EDN_TYPE_VECTOR);
             break;
-        case '{':
+        case CHAR_TYPE_MAP_OPEN:
             stream_open(r, EDN_TYPE_MAP);
             break;
-        case ')':
-        case ']':
-        case '}':
+        case CHAR_TYPE_DELIMITER:
             stream_close(r, c);
             break;
-        case '#':
+        case CHAR_TYPE_HASH:
             r->state = STREAM_HASH;
             break;
-        case '\\':
+        case CHAR_TYPE_CHARACTER:
             r->state = STREAM_CHARACTER;
             break;
-        case '"':
+        case CHAR_TYPE_STRING:
             r->state = STREAM_STRING;
             break;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-        case '^':
+        case CHAR_TYPE_METADATA:
             if (stream_push(r, FRAME_META, EDN_TYPE_NIL) && stream_mode(r) == STREAM_DELIVER)
                 stream_event(r, EDN_EVENT_META, EDN_TYPE_NIL, NULL, false, r->start);
             break;
@@ -514,15 +521,7 @@ static const char* stream_string(edn_reader_t* r, const char* p, const char* end
     const char* scan_end = stream_scan_limit(r, p, end);
     const char* quote = edn_simd_find_quote(p, scan_end, NULL);
     const char* limit = quote ? quote + 1 : scan_end;
-    const char* line = p;
-    const char* lf;
-    while ((lf = memchr(line, '\n', (size_t) (limit - line)))) {
-        r->pos.line++;
-        r->pos.column = 1;
-        line = lf + 1;
-    }
-    r->pos.offset += (size_t) (limit - p);
-    r->pos.column += (size_t) (limit - line);
+    edn_advance_position(&r->pos, p, limit);
     if (quote) {
         stream_token(r, segment, (size_t) (limit - segment));
     } else if (scan_end != end) {

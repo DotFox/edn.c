@@ -31,27 +31,6 @@ static pthread_mutex_t g_external_registry_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_eof);
 
-static edn_error_position_t edn_error_position(const char* input, size_t length, size_t offset,
-                                               edn_error_position_t previous) {
-    size_t line = previous.line;
-    size_t line_start = previous.offset - (previous.column - 1);
-    size_t pos = previous.offset;
-    size_t limit = offset < length ? offset : length;
-    while (pos < limit) {
-        const char* newline = memchr(input + pos, '\n', limit - pos);
-        if (newline == NULL) {
-            break;
-        }
-        pos = (size_t) (newline - input);
-        do {
-            line++;
-            pos++;
-        } while (pos < limit && input[pos] == '\n');
-        line_start = pos;
-    }
-    return (edn_error_position_t) {offset, line, offset - line_start + 1};
-}
-
 static void edn_set_unmatched_delimiter_error(edn_parser_t* parser) {
     char c = parser->current < parser->end ? *parser->current : '\0';
     edn_parser_set_error(parser, EDN_ERROR_UNMATCHED_DELIMITER, edn_unmatched_delimiter(c),
@@ -61,14 +40,15 @@ static void edn_set_unmatched_delimiter_error(edn_parser_t* parser) {
 static inline bool edn_seek_value(edn_parser_t* parser) {
     while (parser->current < parser->end) {
         unsigned char c = (unsigned char) *parser->current;
-        if (c == ',' || c == ';' || (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20)) {
+        if (edn_is_whitespace(c) || c == ';') {
             if (!edn_skip_whitespace(parser)) {
                 return false;
             }
         }
 
         const char* p = parser->current;
-        if (*p != '#' || p + 1 == parser->end || p[1] != '_') {
+        if (*p != '#' || p + 1 == parser->end ||
+            edn_hash_dispatch((unsigned char) p[1]) != EDN_HASH_DISCARD) {
             return true;
         }
 
@@ -164,14 +144,7 @@ static edn_result_t edn_parse(const char* input, size_t length, const edn_parse_
 
     if (result.error != EDN_OK) {
         result.value = NULL;
-        const char* start_ptr = parser.error_start ? parser.error_start : parser.current;
-        const char* end_ptr = parser.error_end ? parser.error_end : parser.current;
-        size_t start_offset = (size_t) (start_ptr - input);
-        size_t end_offset = (size_t) (end_ptr - input);
-        edn_error_position_t initial = {0, 1, 1};
-        result.error_start = edn_error_position(input, length, start_offset, initial);
-        result.error_end = edn_error_position(
-            input, length, end_offset, end_offset >= start_offset ? result.error_start : initial);
+        edn_parser_error_positions(&parser, (edn_error_position_t) {0, 1, 1}, &result);
     }
 
     /* Handle EOF error with eof_value option */
@@ -311,302 +284,6 @@ static inline bool is_digit(char c) {
     return c >= '0' && c <= '9';
 }
 
-typedef enum {
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_STRING,
-    CHAR_TYPE_CHARACTER,
-    CHAR_TYPE_LIST_OPEN,
-    CHAR_TYPE_VECTOR_OPEN,
-    CHAR_TYPE_MAP_OPEN,
-    CHAR_TYPE_HASH,
-    CHAR_TYPE_SIGN,
-    CHAR_TYPE_DIGIT,
-    CHAR_TYPE_DELIMITER,
-#ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    CHAR_TYPE_METADATA,
-#endif
-} char_dispatch_type_t;
-
-static const char_dispatch_type_t char_dispatch_table[256] = {
-    /* 0x00-0x1F: Control characters → identifier (will fail parsing) */
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-    CHAR_TYPE_IDENTIFIER,
-
-    /* 0x20-0x2F: Space and punctuation */
-    [' '] = CHAR_TYPE_IDENTIFIER,
-    ['!'] = CHAR_TYPE_IDENTIFIER,
-    ['"'] = CHAR_TYPE_STRING,
-    ['#'] = CHAR_TYPE_HASH,
-    ['$'] = CHAR_TYPE_IDENTIFIER,
-    ['%'] = CHAR_TYPE_IDENTIFIER,
-    ['&'] = CHAR_TYPE_IDENTIFIER,
-    ['\''] = CHAR_TYPE_IDENTIFIER,
-    ['('] = CHAR_TYPE_LIST_OPEN,
-    [')'] = CHAR_TYPE_DELIMITER,
-    ['*'] = CHAR_TYPE_IDENTIFIER,
-    ['+'] = CHAR_TYPE_SIGN,
-    [','] = CHAR_TYPE_IDENTIFIER,
-    ['-'] = CHAR_TYPE_SIGN,
-    ['.'] = CHAR_TYPE_IDENTIFIER,
-    ['/'] = CHAR_TYPE_IDENTIFIER,
-
-    /* 0x30-0x39: Digits */
-    ['0'] = CHAR_TYPE_DIGIT,
-    ['1'] = CHAR_TYPE_DIGIT,
-    ['2'] = CHAR_TYPE_DIGIT,
-    ['3'] = CHAR_TYPE_DIGIT,
-    ['4'] = CHAR_TYPE_DIGIT,
-    ['5'] = CHAR_TYPE_DIGIT,
-    ['6'] = CHAR_TYPE_DIGIT,
-    ['7'] = CHAR_TYPE_DIGIT,
-    ['8'] = CHAR_TYPE_DIGIT,
-    ['9'] = CHAR_TYPE_DIGIT,
-
-    /* 0x3A-0x40: More punctuation */
-    [':'] = CHAR_TYPE_IDENTIFIER,
-    [';'] = CHAR_TYPE_IDENTIFIER,
-    ['<'] = CHAR_TYPE_IDENTIFIER,
-    ['='] = CHAR_TYPE_IDENTIFIER,
-    ['>'] = CHAR_TYPE_IDENTIFIER,
-    ['?'] = CHAR_TYPE_IDENTIFIER,
-    ['@'] = CHAR_TYPE_IDENTIFIER,
-
-    /* 0x41-0x5A: Uppercase letters */
-    ['A'] = CHAR_TYPE_IDENTIFIER,
-    ['B'] = CHAR_TYPE_IDENTIFIER,
-    ['C'] = CHAR_TYPE_IDENTIFIER,
-    ['D'] = CHAR_TYPE_IDENTIFIER,
-    ['E'] = CHAR_TYPE_IDENTIFIER,
-    ['F'] = CHAR_TYPE_IDENTIFIER,
-    ['G'] = CHAR_TYPE_IDENTIFIER,
-    ['H'] = CHAR_TYPE_IDENTIFIER,
-    ['I'] = CHAR_TYPE_IDENTIFIER,
-    ['J'] = CHAR_TYPE_IDENTIFIER,
-    ['K'] = CHAR_TYPE_IDENTIFIER,
-    ['L'] = CHAR_TYPE_IDENTIFIER,
-    ['M'] = CHAR_TYPE_IDENTIFIER,
-    ['N'] = CHAR_TYPE_IDENTIFIER,
-    ['O'] = CHAR_TYPE_IDENTIFIER,
-    ['P'] = CHAR_TYPE_IDENTIFIER,
-    ['Q'] = CHAR_TYPE_IDENTIFIER,
-    ['R'] = CHAR_TYPE_IDENTIFIER,
-    ['S'] = CHAR_TYPE_IDENTIFIER,
-    ['T'] = CHAR_TYPE_IDENTIFIER,
-    ['U'] = CHAR_TYPE_IDENTIFIER,
-    ['V'] = CHAR_TYPE_IDENTIFIER,
-    ['W'] = CHAR_TYPE_IDENTIFIER,
-    ['X'] = CHAR_TYPE_IDENTIFIER,
-    ['Y'] = CHAR_TYPE_IDENTIFIER,
-    ['Z'] = CHAR_TYPE_IDENTIFIER,
-
-    /* 0x5B-0x60: Brackets and punctuation */
-    ['['] = CHAR_TYPE_VECTOR_OPEN,
-    ['\\'] = CHAR_TYPE_CHARACTER,
-    [']'] = CHAR_TYPE_DELIMITER,
-#ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    ['^'] = CHAR_TYPE_METADATA,
-#else
-    ['^'] = CHAR_TYPE_IDENTIFIER,
-#endif
-    ['_'] = CHAR_TYPE_IDENTIFIER,
-    ['`'] = CHAR_TYPE_IDENTIFIER,
-
-    /* 0x61-0x7A: Lowercase letters */
-    ['a'] = CHAR_TYPE_IDENTIFIER,
-    ['b'] = CHAR_TYPE_IDENTIFIER,
-    ['c'] = CHAR_TYPE_IDENTIFIER,
-    ['d'] = CHAR_TYPE_IDENTIFIER,
-    ['e'] = CHAR_TYPE_IDENTIFIER,
-    ['f'] = CHAR_TYPE_IDENTIFIER,
-    ['g'] = CHAR_TYPE_IDENTIFIER,
-    ['h'] = CHAR_TYPE_IDENTIFIER,
-    ['i'] = CHAR_TYPE_IDENTIFIER,
-    ['j'] = CHAR_TYPE_IDENTIFIER,
-    ['k'] = CHAR_TYPE_IDENTIFIER,
-    ['l'] = CHAR_TYPE_IDENTIFIER,
-    ['m'] = CHAR_TYPE_IDENTIFIER,
-    ['n'] = CHAR_TYPE_IDENTIFIER,
-    ['o'] = CHAR_TYPE_IDENTIFIER,
-    ['p'] = CHAR_TYPE_IDENTIFIER,
-    ['q'] = CHAR_TYPE_IDENTIFIER,
-    ['r'] = CHAR_TYPE_IDENTIFIER,
-    ['s'] = CHAR_TYPE_IDENTIFIER,
-    ['t'] = CHAR_TYPE_IDENTIFIER,
-    ['u'] = CHAR_TYPE_IDENTIFIER,
-    ['v'] = CHAR_TYPE_IDENTIFIER,
-    ['w'] = CHAR_TYPE_IDENTIFIER,
-    ['x'] = CHAR_TYPE_IDENTIFIER,
-    ['y'] = CHAR_TYPE_IDENTIFIER,
-    ['z'] = CHAR_TYPE_IDENTIFIER,
-
-    /* 0x7B-0x7F: More brackets and punctuation */
-    ['{'] = CHAR_TYPE_MAP_OPEN,
-    ['|'] = CHAR_TYPE_IDENTIFIER,
-    ['}'] = CHAR_TYPE_DELIMITER,
-    ['~'] = CHAR_TYPE_IDENTIFIER,
-    [127] = CHAR_TYPE_IDENTIFIER,
-
-    /* 0x80-0xFF: Extended ASCII → identifier */
-    [128] = CHAR_TYPE_IDENTIFIER,
-    [129] = CHAR_TYPE_IDENTIFIER,
-    [130] = CHAR_TYPE_IDENTIFIER,
-    [131] = CHAR_TYPE_IDENTIFIER,
-    [132] = CHAR_TYPE_IDENTIFIER,
-    [133] = CHAR_TYPE_IDENTIFIER,
-    [134] = CHAR_TYPE_IDENTIFIER,
-    [135] = CHAR_TYPE_IDENTIFIER,
-    [136] = CHAR_TYPE_IDENTIFIER,
-    [137] = CHAR_TYPE_IDENTIFIER,
-    [138] = CHAR_TYPE_IDENTIFIER,
-    [139] = CHAR_TYPE_IDENTIFIER,
-    [140] = CHAR_TYPE_IDENTIFIER,
-    [141] = CHAR_TYPE_IDENTIFIER,
-    [142] = CHAR_TYPE_IDENTIFIER,
-    [143] = CHAR_TYPE_IDENTIFIER,
-    [144] = CHAR_TYPE_IDENTIFIER,
-    [145] = CHAR_TYPE_IDENTIFIER,
-    [146] = CHAR_TYPE_IDENTIFIER,
-    [147] = CHAR_TYPE_IDENTIFIER,
-    [148] = CHAR_TYPE_IDENTIFIER,
-    [149] = CHAR_TYPE_IDENTIFIER,
-    [150] = CHAR_TYPE_IDENTIFIER,
-    [151] = CHAR_TYPE_IDENTIFIER,
-    [152] = CHAR_TYPE_IDENTIFIER,
-    [153] = CHAR_TYPE_IDENTIFIER,
-    [154] = CHAR_TYPE_IDENTIFIER,
-    [155] = CHAR_TYPE_IDENTIFIER,
-    [156] = CHAR_TYPE_IDENTIFIER,
-    [157] = CHAR_TYPE_IDENTIFIER,
-    [158] = CHAR_TYPE_IDENTIFIER,
-    [159] = CHAR_TYPE_IDENTIFIER,
-    [160] = CHAR_TYPE_IDENTIFIER,
-    [161] = CHAR_TYPE_IDENTIFIER,
-    [162] = CHAR_TYPE_IDENTIFIER,
-    [163] = CHAR_TYPE_IDENTIFIER,
-    [164] = CHAR_TYPE_IDENTIFIER,
-    [165] = CHAR_TYPE_IDENTIFIER,
-    [166] = CHAR_TYPE_IDENTIFIER,
-    [167] = CHAR_TYPE_IDENTIFIER,
-    [168] = CHAR_TYPE_IDENTIFIER,
-    [169] = CHAR_TYPE_IDENTIFIER,
-    [170] = CHAR_TYPE_IDENTIFIER,
-    [171] = CHAR_TYPE_IDENTIFIER,
-    [172] = CHAR_TYPE_IDENTIFIER,
-    [173] = CHAR_TYPE_IDENTIFIER,
-    [174] = CHAR_TYPE_IDENTIFIER,
-    [175] = CHAR_TYPE_IDENTIFIER,
-    [176] = CHAR_TYPE_IDENTIFIER,
-    [177] = CHAR_TYPE_IDENTIFIER,
-    [178] = CHAR_TYPE_IDENTIFIER,
-    [179] = CHAR_TYPE_IDENTIFIER,
-    [180] = CHAR_TYPE_IDENTIFIER,
-    [181] = CHAR_TYPE_IDENTIFIER,
-    [182] = CHAR_TYPE_IDENTIFIER,
-    [183] = CHAR_TYPE_IDENTIFIER,
-    [184] = CHAR_TYPE_IDENTIFIER,
-    [185] = CHAR_TYPE_IDENTIFIER,
-    [186] = CHAR_TYPE_IDENTIFIER,
-    [187] = CHAR_TYPE_IDENTIFIER,
-    [188] = CHAR_TYPE_IDENTIFIER,
-    [189] = CHAR_TYPE_IDENTIFIER,
-    [190] = CHAR_TYPE_IDENTIFIER,
-    [191] = CHAR_TYPE_IDENTIFIER,
-    [192] = CHAR_TYPE_IDENTIFIER,
-    [193] = CHAR_TYPE_IDENTIFIER,
-    [194] = CHAR_TYPE_IDENTIFIER,
-    [195] = CHAR_TYPE_IDENTIFIER,
-    [196] = CHAR_TYPE_IDENTIFIER,
-    [197] = CHAR_TYPE_IDENTIFIER,
-    [198] = CHAR_TYPE_IDENTIFIER,
-    [199] = CHAR_TYPE_IDENTIFIER,
-    [200] = CHAR_TYPE_IDENTIFIER,
-    [201] = CHAR_TYPE_IDENTIFIER,
-    [202] = CHAR_TYPE_IDENTIFIER,
-    [203] = CHAR_TYPE_IDENTIFIER,
-    [204] = CHAR_TYPE_IDENTIFIER,
-    [205] = CHAR_TYPE_IDENTIFIER,
-    [206] = CHAR_TYPE_IDENTIFIER,
-    [207] = CHAR_TYPE_IDENTIFIER,
-    [208] = CHAR_TYPE_IDENTIFIER,
-    [209] = CHAR_TYPE_IDENTIFIER,
-    [210] = CHAR_TYPE_IDENTIFIER,
-    [211] = CHAR_TYPE_IDENTIFIER,
-    [212] = CHAR_TYPE_IDENTIFIER,
-    [213] = CHAR_TYPE_IDENTIFIER,
-    [214] = CHAR_TYPE_IDENTIFIER,
-    [215] = CHAR_TYPE_IDENTIFIER,
-    [216] = CHAR_TYPE_IDENTIFIER,
-    [217] = CHAR_TYPE_IDENTIFIER,
-    [218] = CHAR_TYPE_IDENTIFIER,
-    [219] = CHAR_TYPE_IDENTIFIER,
-    [220] = CHAR_TYPE_IDENTIFIER,
-    [221] = CHAR_TYPE_IDENTIFIER,
-    [222] = CHAR_TYPE_IDENTIFIER,
-    [223] = CHAR_TYPE_IDENTIFIER,
-    [224] = CHAR_TYPE_IDENTIFIER,
-    [225] = CHAR_TYPE_IDENTIFIER,
-    [226] = CHAR_TYPE_IDENTIFIER,
-    [227] = CHAR_TYPE_IDENTIFIER,
-    [228] = CHAR_TYPE_IDENTIFIER,
-    [229] = CHAR_TYPE_IDENTIFIER,
-    [230] = CHAR_TYPE_IDENTIFIER,
-    [231] = CHAR_TYPE_IDENTIFIER,
-    [232] = CHAR_TYPE_IDENTIFIER,
-    [233] = CHAR_TYPE_IDENTIFIER,
-    [234] = CHAR_TYPE_IDENTIFIER,
-    [235] = CHAR_TYPE_IDENTIFIER,
-    [236] = CHAR_TYPE_IDENTIFIER,
-    [237] = CHAR_TYPE_IDENTIFIER,
-    [238] = CHAR_TYPE_IDENTIFIER,
-    [239] = CHAR_TYPE_IDENTIFIER,
-    [240] = CHAR_TYPE_IDENTIFIER,
-    [241] = CHAR_TYPE_IDENTIFIER,
-    [242] = CHAR_TYPE_IDENTIFIER,
-    [243] = CHAR_TYPE_IDENTIFIER,
-    [244] = CHAR_TYPE_IDENTIFIER,
-    [245] = CHAR_TYPE_IDENTIFIER,
-    [246] = CHAR_TYPE_IDENTIFIER,
-    [247] = CHAR_TYPE_IDENTIFIER,
-    [248] = CHAR_TYPE_IDENTIFIER,
-    [249] = CHAR_TYPE_IDENTIFIER,
-    [250] = CHAR_TYPE_IDENTIFIER,
-    [251] = CHAR_TYPE_IDENTIFIER,
-    [252] = CHAR_TYPE_IDENTIFIER,
-    [253] = CHAR_TYPE_IDENTIFIER,
-    [254] = CHAR_TYPE_IDENTIFIER,
-    [255] = CHAR_TYPE_IDENTIFIER,
-};
-
 edn_value_t* edn_read_value(edn_parser_t* parser) {
     return edn_read_value_internal(parser, NULL);
 }
@@ -624,9 +301,7 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
     }
 
     unsigned char c = (unsigned char) *parser->current;
-    char_dispatch_type_t dispatch_type = char_dispatch_table[c];
-
-    switch (dispatch_type) {
+    switch (edn_char_type(c)) {
         case CHAR_TYPE_STRING:
             return edn_read_string(parser);
 
@@ -643,19 +318,19 @@ static edn_value_t* edn_read_value_internal(edn_parser_t* parser, bool* reached_
             return edn_read_map(parser);
 
         case CHAR_TYPE_HASH:
-            if (parser->current + 1 < parser->end) {
-                char next = parser->current[1];
-                if (next == '{') {
-                    return edn_read_set(parser);
-                } else if (next == '#') {
-                    return edn_read_symbolic_value(parser);
-                }
+            if (parser->end - parser->current > 1) {
+                switch (edn_hash_dispatch((unsigned char) parser->current[1])) {
+                    case EDN_HASH_SET:
+                        return edn_read_set(parser);
+                    case EDN_HASH_SYMBOLIC:
+                        return edn_read_symbolic_value(parser);
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-                else if (next == ':') {
-                    /* Namespaced map syntax: #:ns{...} */
-                    return edn_read_namespaced_map(parser);
-                }
+                    case EDN_HASH_NAMESPACE:
+                        return edn_read_namespaced_map(parser);
 #endif
+                    default:
+                        break;
+                }
             }
             return edn_read_tagged(parser);
 

@@ -2,6 +2,22 @@
 
 #include "edn_internal.h"
 
+void edn_parser_error_positions(const edn_parser_t* parser, edn_error_position_t base,
+                                edn_result_t* result) {
+    const char* start = parser->error_start ? parser->error_start : parser->current;
+    const char* end = parser->error_end ? parser->error_end : parser->current;
+    if (start > parser->end)
+        start = parser->end;
+    if (end > parser->end)
+        end = parser->end;
+    if (end < start)
+        end = start;
+    result->error_start = base;
+    edn_advance_position(&result->error_start, parser->input, start);
+    result->error_end = result->error_start;
+    edn_advance_position(&result->error_end, start, end);
+}
+
 const char* edn_unmatched_delimiter(char c) {
     if (c == ')')
         return "Unmatched closing delimiter ')'";

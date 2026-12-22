@@ -64,7 +64,7 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
         }
 
         unsigned char c = (unsigned char) *ptr;
-        if ((c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == ',') {
+        if (edn_is_whitespace(c)) {
             ptr++;
         } else {
             break;
@@ -151,8 +151,7 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
 
         /* Scalar fallback for remaining bytes */
         unsigned char c = (unsigned char) *ptr;
-        /* Whitespace: 0x09-0x0D (tab, LF, VT, FF, CR), 0x1C-0x1F (FS, GS, RS, US), space, comma */
-        if ((c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == ',') {
+        if (edn_is_whitespace(c)) {
             ptr++;
         } else {
             break;
@@ -229,8 +228,7 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
 
         /* Scalar fallback for remaining bytes */
         unsigned char c = (unsigned char) *ptr;
-        /* Whitespace: 0x09-0x0D (tab, LF, VT, FF, CR), 0x1C-0x1F (FS, GS, RS, US), space, comma */
-        if ((c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20) || c == ',') {
+        if (edn_is_whitespace(c)) {
             ptr++;
         } else {
             break;
@@ -259,10 +257,7 @@ const char* edn_simd_skip_whitespace(const char* ptr, const char* end) {
             continue;
         }
 
-        /* Handle regular whitespace */
-        /* Whitespace: 0x09-0x0D (tab, LF, VT, FF, CR), 0x1C-0x20 (FS, GS, RS, US, space), comma */
-        unsigned char uc = (unsigned char) c;
-        if ((uc >= 0x09 && uc <= 0x0D) || (uc >= 0x1C && uc <= 0x20) || c == ',') {
+        if (edn_is_whitespace((unsigned char) c)) {
             ptr++;
         } else {
             break;

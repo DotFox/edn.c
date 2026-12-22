@@ -23,21 +23,12 @@ edn_value_t* edn_read_tagged(edn_parser_t* parser) {
         return NULL;
     }
 
-    char next = *parser->current;
-    if (next == ' ' || next == '\t' || next == '\n' || next == '\r' || next == ',') {
+    size_t length;
+    const char* error = edn_tag_start_error((unsigned char) *parser->current, &length);
+    if (error) {
         edn_leave_depth(parser);
-        edn_parser_set_error(
-            parser, EDN_ERROR_INVALID_SYNTAX,
-            "Tagged literal tag must immediately follow '#' (no whitespace allowed)", value_start,
-            parser->current);
-        return NULL;
-    }
-
-    if (!is_tag_start((unsigned char) next)) {
-        edn_leave_depth(parser);
-        edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX,
-                             "Tag must be a symbol starting with an alphabetic character",
-                             value_start, parser->current + 1);
+        edn_parser_set_error(parser, EDN_ERROR_INVALID_SYNTAX, error, value_start,
+                             value_start + length);
         return NULL;
     }
 

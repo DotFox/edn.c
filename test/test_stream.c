@@ -275,6 +275,7 @@ TEST(scalar_error_ranges) {
     compare_error("\\u1");
     compare_error("[\\u1\n 0]");
     compare_error("[\\u12Z3 0]");
+    compare_error("#\vtag 1");
     compare_error("[##wrong 0]");
     compare_error("[#_##wrong\n 1]");
 }

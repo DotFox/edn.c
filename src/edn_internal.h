@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "edn.h"
 
@@ -400,6 +401,10 @@ static inline void edn_parser_set_error(edn_parser_t* parser, edn_error_t code, 
     parser->error_end = end;
 }
 
+static inline const char* edn_depth_error(size_t depth, size_t max_depth) {
+    return depth >= max_depth ? "Maximum nesting depth exceeded" : NULL;
+}
+
 /**
  * Enter one nesting level. Returns false if the depth cap would be exceeded.
  * On failure, sets parser->error to EDN_ERROR_MAX_DEPTH_EXCEEDED.
@@ -408,9 +413,10 @@ static inline void edn_parser_set_error(edn_parser_t* parser, edn_error_t code, 
  * discard, namespaced map) MUST gate on this before recursing.
  */
 static inline bool edn_enter_depth(edn_parser_t* parser) {
-    if (parser->depth >= parser->max_depth) {
-        edn_parser_set_error(parser, EDN_ERROR_MAX_DEPTH_EXCEEDED, "Maximum nesting depth exceeded",
-                             parser->current, parser->current);
+    const char* error = edn_depth_error(parser->depth, parser->max_depth);
+    if (error) {
+        edn_parser_set_error(parser, EDN_ERROR_MAX_DEPTH_EXCEEDED, error, parser->current,
+                             parser->current);
         return false;
     }
     parser->depth++;
@@ -556,6 +562,102 @@ static inline bool is_invalid_constituent(unsigned char c) {
 static inline bool is_tag_start(unsigned char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80;
 }
+
+typedef enum {
+    CHAR_TYPE_IDENTIFIER,
+    CHAR_TYPE_STRING,
+    CHAR_TYPE_CHARACTER,
+    CHAR_TYPE_LIST_OPEN,
+    CHAR_TYPE_VECTOR_OPEN,
+    CHAR_TYPE_MAP_OPEN,
+    CHAR_TYPE_HASH,
+    CHAR_TYPE_SIGN,
+    CHAR_TYPE_DIGIT,
+    CHAR_TYPE_DELIMITER,
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    CHAR_TYPE_METADATA,
+#endif
+} char_dispatch_type_t;
+
+static inline char_dispatch_type_t edn_char_type(unsigned char c) {
+    /* Unlisted bytes default to CHAR_TYPE_IDENTIFIER. */
+    static const uint8_t types[256] = {
+        ['"'] = CHAR_TYPE_STRING,      ['\\'] = CHAR_TYPE_CHARACTER, ['('] = CHAR_TYPE_LIST_OPEN,
+        ['['] = CHAR_TYPE_VECTOR_OPEN, ['{'] = CHAR_TYPE_MAP_OPEN,   [')'] = CHAR_TYPE_DELIMITER,
+        [']'] = CHAR_TYPE_DELIMITER,   ['}'] = CHAR_TYPE_DELIMITER,  ['#'] = CHAR_TYPE_HASH,
+        ['+'] = CHAR_TYPE_SIGN,        ['-'] = CHAR_TYPE_SIGN,       ['0'] = CHAR_TYPE_DIGIT,
+        ['1'] = CHAR_TYPE_DIGIT,       ['2'] = CHAR_TYPE_DIGIT,      ['3'] = CHAR_TYPE_DIGIT,
+        ['4'] = CHAR_TYPE_DIGIT,       ['5'] = CHAR_TYPE_DIGIT,      ['6'] = CHAR_TYPE_DIGIT,
+        ['7'] = CHAR_TYPE_DIGIT,       ['8'] = CHAR_TYPE_DIGIT,      ['9'] = CHAR_TYPE_DIGIT,
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        ['^'] = CHAR_TYPE_METADATA,
+#endif
+    };
+    return (char_dispatch_type_t) types[c];
+}
+
+static inline bool edn_is_whitespace(unsigned char c) {
+    return c == ',' || (c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x20);
+}
+
+typedef enum {
+    EDN_HASH_TAG,
+    EDN_HASH_DISCARD,
+    EDN_HASH_SET,
+    EDN_HASH_SYMBOLIC,
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+    EDN_HASH_NAMESPACE,
+#endif
+} edn_hash_kind_t;
+
+static inline edn_hash_kind_t edn_hash_dispatch(unsigned char c) {
+    switch (c) {
+        case '_':
+            return EDN_HASH_DISCARD;
+        case '{':
+            return EDN_HASH_SET;
+        case '#':
+            return EDN_HASH_SYMBOLIC;
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        case ':':
+            return EDN_HASH_NAMESPACE;
+#endif
+        default:
+            return EDN_HASH_TAG;
+    }
+}
+
+static inline const char* edn_tag_start_error(unsigned char c, size_t* length) {
+    if (is_tag_start(c))
+        return NULL;
+    if (edn_is_whitespace(c)) {
+        *length = 1;
+        return "Tagged literal tag must immediately follow '#' (no whitespace allowed)";
+    }
+    *length = 2;
+    return "Tag must be a symbol starting with an alphabetic character";
+}
+
+static inline void edn_advance_position(edn_error_position_t* pos, const char* begin,
+                                        const char* end) {
+    const char* line = begin;
+    while (line < end) {
+        const char* lf = memchr(line, '\n', (size_t) (end - line));
+        if (!lf)
+            break;
+        line = lf;
+        do {
+            pos->line++;
+            line++;
+        } while (line < end && *line == '\n');
+        pos->column = 1;
+    }
+    pos->offset += (size_t) (end - begin);
+    pos->column += (size_t) (end - line);
+}
+
+void edn_parser_error_positions(const edn_parser_t* parser, edn_error_position_t base,
+                                edn_result_t* result);
 
 bool edn_skip_whitespace(edn_parser_t* parser);
 edn_value_t* edn_read_value(edn_parser_t* parser);
