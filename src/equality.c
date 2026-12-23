@@ -148,6 +148,50 @@ static int compare_exact_numbers(const edn_value_t* left, const edn_value_t* rig
     }
 }
 
+/* Compare and hash the spelling produced by the default writer without
+ * allocating an escaped copy of a text block. */
+typedef struct {
+    const char* next;
+    const char* end;
+    bool block;
+    bool escaped;
+} string_spelling_t;
+
+static string_spelling_t string_spelling(const edn_value_t* value) {
+    const char* data = value->as.string.data;
+    return (string_spelling_t) {data, data + edn_string_get_length(value),
+                                edn_string_is_text_block(value), false};
+}
+
+static int next_string_byte(string_spelling_t* s) {
+    if (s->next == s->end)
+        return -1;
+    if (s->block && !s->escaped && edn_string_needs_escape(*s->next)) {
+        s->escaped = true;
+        return '\\';
+    }
+    s->escaped = false;
+    return (unsigned char) *s->next++;
+}
+
+static int compare_strings(const edn_value_t* a, const edn_value_t* b) {
+    if (!edn_string_is_text_block(a) && !edn_string_is_text_block(b)) {
+        size_t la = edn_string_get_length(a);
+        size_t lb = edn_string_get_length(b);
+        int cmp = memcmp(a->as.string.data, b->as.string.data, la < lb ? la : lb);
+        return cmp ? cmp : (la > lb) - (la < lb);
+    }
+
+    string_spelling_t left = string_spelling(a);
+    string_spelling_t right = string_spelling(b);
+    for (;;) {
+        int x = next_string_byte(&left);
+        int y = next_string_byte(&right);
+        if (x != y || x < 0)
+            return x - y;
+    }
+}
+
 /* The reader bounds the depth of the tree. A second cutoff here would
  * silently turn equal keys into distinct ones during lookup and parsing. */
 bool edn_value_equal(const edn_value_t* a, const edn_value_t* b) {
@@ -224,18 +268,11 @@ compare:
             return a->as.character == b->as.character;
 
         case EDN_TYPE_STRING: {
-            size_t len_a = edn_string_get_length(a);
-            size_t len_b = edn_string_get_length(b);
-
-            if (edn_string_has_escapes(a) != edn_string_has_escapes(b)) {
-                return false;
-            }
-
-            if (len_a != len_b) {
-                return false;
-            }
-
-            return memcmp(a->as.string.data, b->as.string.data, len_a) == 0;
+            if (edn_string_is_text_block(a) != edn_string_is_text_block(b))
+                return compare_strings(a, b) == 0;
+            size_t len = edn_string_get_length(a);
+            return len == edn_string_get_length(b) &&
+                   memcmp(a->as.string.data, b->as.string.data, len) == 0;
         }
 
         case EDN_TYPE_SYMBOL:
@@ -448,22 +485,8 @@ int edn_value_compare(const void* a_ptr, const void* b_ptr) {
                 return 1;
             return 0;
 
-        case EDN_TYPE_STRING: {
-            bool has_esc_a = edn_string_has_escapes(a);
-            bool has_esc_b = edn_string_has_escapes(b);
-            size_t len_a = edn_string_get_length(a);
-            size_t len_b = edn_string_get_length(b);
-
-            if (has_esc_a != has_esc_b) {
-                return has_esc_a ? 1 : -1;
-            }
-
-            if (len_a != len_b) {
-                return (int) (len_a - len_b);
-            }
-
-            return memcmp(a->as.string.data, b->as.string.data, len_a);
-        }
+        case EDN_TYPE_STRING:
+            return compare_strings(a, b);
 
         case EDN_TYPE_SYMBOL:
         case EDN_TYPE_KEYWORD: {
@@ -624,6 +647,15 @@ static uint64_t edn_value_hash_internal(const edn_value_t* value) {
             break;
 
         case EDN_TYPE_STRING: {
+            if (edn_string_is_text_block(value)) {
+                string_spelling_t s = string_spelling(value);
+                int c;
+                while ((c = next_string_byte(&s)) >= 0) {
+                    hash ^= (unsigned) c;
+                    hash *= FNV_PRIME;
+                }
+                break;
+            }
             size_t len = edn_string_get_length(value);
             for (size_t i = 0; i < len; i++) {
                 hash ^= (uint8_t) value->as.string.data[i];

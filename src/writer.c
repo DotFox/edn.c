@@ -504,7 +504,7 @@ static int emit_string_bytes_escaped(emit_ctx_t* e, const char* data, size_t len
 static int emit_string_text(emit_ctx_t* e, const char* s, size_t len) {
     size_t run_start = 0;
     for (size_t i = 0; i <= len; i++) {
-        if (i < len && s[i] != '"' && s[i] != '\\')
+        if (i < len && !edn_string_needs_escape(s[i]))
             continue;
         size_t run_len = i - run_start;
         int r = e->escape_unicode ? emit_string_bytes_escaped(e, s + run_start, run_len)
@@ -531,7 +531,7 @@ static int emit_string(emit_ctx_t* e, const edn_value_t* v) {
     if (emit(e, "\"", 1) != 0)
         return e->err;
     size_t len = edn_string_get_length(v);
-    if (v->as.string.decoded != NULL && v->as.string.data == v->as.string.decoded) {
+    if (edn_string_is_text_block(v)) {
         if (emit_string_text(e, v->as.string.data, len) != 0)
             return e->err;
     } else if (e->escape_unicode) {

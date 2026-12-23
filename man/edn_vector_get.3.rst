@@ -150,11 +150,13 @@ values as follows:
   of fractional digits minus the exponent. ``1M``, ``1.0M`` and ``1.00M``
   are distinct. ``1.20e1M``, ``1.20E+01M`` and ``12.0M`` are equal.
   These comparisons are exact even for very long exponents.
-- Strings are compared as they were written in the input, before escape
-  sequences are decoded: a string with the escape ``\t`` differs from one
-  with a literal tab character. A string read from a text block is compared
-  by its resulting text. ``edn_map_get_string_key()`` and
-  ``edn_string_equals()`` compare decoded contents instead.
+- Ordinary strings compare by their spelling in the input. A text block
+  compares as the ordinary string that ``edn_write()`` produces from its
+  contents. The writer escapes double quotes and backslashes and leaves
+  tabs and newlines literal. For example,
+  a block containing ``a"b`` equals ``"a\"b"``. A literal tab remains distinct
+  from the escape ``\t``. ``edn_map_get_string_key()`` and ``edn_string_equals()``
+  compare decoded contents.
 - Symbols and keywords are equal if namespace and name are equal.
 - Sets are equal if they have equal elements, and maps if they have equal
   entries, in any order.

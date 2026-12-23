@@ -329,6 +329,20 @@ static inline bool edn_string_has_escapes(const edn_value_t* value) {
     return (value->as.string.length_and_flags & EDN_STRING_FLAG_HAS_ESCAPES) != 0;
 }
 
+static inline bool edn_string_is_text_block(const edn_value_t* value) {
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    /* A block stores its decoded text in place of the original spelling. */
+    return value->as.string.data == value->as.string.decoded;
+#else
+    (void) value;
+    return false;
+#endif
+}
+
+static inline bool edn_string_needs_escape(char c) {
+    return c == '"' || c == '\\';
+}
+
 static inline void edn_string_set_length(edn_value_t* value, size_t length) {
     value->as.string.length_and_flags =
         (value->as.string.length_and_flags & ~EDN_STRING_LENGTH_MASK) | length;

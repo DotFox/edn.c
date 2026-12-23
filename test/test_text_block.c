@@ -334,6 +334,50 @@ TEST(text_block_equality) {
     edn_free(r2.value);
 }
 
+TEST(text_block_duplicate_keys_and_elements) {
+    edn_result_t map = edn_read_document("{\"\"\"\na\\b\"\"\" 1 \"a\\\\b\" 2}", 0);
+    assert_int_eq(map.error, EDN_ERROR_DUPLICATE_KEY);
+
+    edn_result_t set = edn_read_document("#{\"a\\\"b\" \"\"\"\na\"b\"\"\"}", 0);
+    assert_int_eq(set.error, EDN_ERROR_DUPLICATE_ELEMENT);
+
+    set = edn_read_document("#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 "
+                            "\"\"\"\na\"b\"\"\" \"a\\\"b\"}",
+                            0);
+    assert_int_eq(set.error, EDN_ERROR_DUPLICATE_ELEMENT);
+}
+
+TEST(text_block_string_spellings) {
+    edn_result_t map = edn_read_document("{\"\"\"\na\tb\"\"\" 1 \"a\\tb\" 2 "
+                                         "\"\"\"\na\nb\"\"\" 3 \"a\\nb\" 4 "
+                                         "\"\"\"\na\\tb\"\"\" 5}",
+                                         0);
+    assert_int_eq(map.error, EDN_OK);
+    assert_uint_eq(edn_map_count(map.value), 5);
+
+    char* text = edn_write(map.value);
+    assert(text != NULL);
+    edn_result_t back = edn_read_document(text, 0);
+    assert_int_eq(back.error, EDN_OK);
+    assert(edn_value_equal(map.value, back.value));
+    assert_uint_eq(edn_value_hash(map.value), edn_value_hash(back.value));
+    edn_free(back.value);
+    free(text);
+    edn_free(map.value);
+}
+
+TEST(text_block_indexed_lookup) {
+    edn_result_t set = edn_read_document("#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 "
+                                         "\"\"\"\na\\b\"\"\"}",
+                                         0);
+    edn_result_t key = edn_read_document("\"a\\\\b\"", 0);
+    assert_int_eq(set.error, EDN_OK);
+    assert_int_eq(key.error, EDN_OK);
+    assert(edn_set_contains(set.value, key.value));
+    edn_free(key.value);
+    edn_free(set.value);
+}
+
 TEST(text_block_sql_example) {
     /* """
        SELECT * FROM users
@@ -487,6 +531,11 @@ TEST(text_block_write_escapes_quotes_and_backslashes) {
     edn_result_t back = edn_read(text, 0);
     assert(back.error == EDN_OK);
     assert(edn_string_equals(back.value, content));
+    assert(edn_value_equal(result.value, back.value));
+    assert_int_eq(edn_value_compare(&result.value, &back.value), 0);
+    assert_int_eq(edn_value_compare(&back.value, &result.value), 0);
+    assert_uint_eq(edn_value_hash(result.value), edn_value_hash(back.value));
+    assert(edn_value_equal(back.value, result.value));
 
     edn_free(back.value);
     free(text);
@@ -508,6 +557,8 @@ TEST(text_block_write_escaped_triple_quotes) {
     edn_result_t back = edn_read(text, text_len);
     assert(back.error == EDN_OK);
     assert(edn_string_equals(back.value, content));
+    assert(edn_value_equal(result.value, back.value));
+    assert_uint_eq(edn_value_hash(result.value), edn_value_hash(back.value));
 
     edn_free(back.value);
     free(text);
@@ -547,6 +598,9 @@ int main(void) {
     RUN_TEST(text_block_in_vector);
     RUN_TEST(text_block_in_map);
     RUN_TEST(text_block_equality);
+    RUN_TEST(text_block_duplicate_keys_and_elements);
+    RUN_TEST(text_block_string_spellings);
+    RUN_TEST(text_block_indexed_lookup);
     RUN_TEST(text_block_sql_example);
     RUN_TEST(text_block_example_closing_same_line);
     RUN_TEST(text_block_example_closing_own_line);
