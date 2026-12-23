@@ -47,19 +47,8 @@ static const int8_t DIGIT_VALUES[256] = {
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1  /* 0xF0-0xFF */
 };
 
-/**
- * Get numeric value of character for given radix.
- * Returns -1 if character is invalid for radix.
- */
-static inline int digit_value(char c, uint8_t radix) {
-    int val = DIGIT_VALUES[(unsigned char) c];
-    return (val >= 0 && val < radix) ? val : -1;
-}
-
-static inline bool is_digit_in_radix(char c, uint8_t radix) {
-    if (radix == 10)
-        return c >= '0' && c <= '9';
-    return digit_value(c, radix) >= 0;
+static inline unsigned digit_value(char c) {
+    return (unsigned) DIGIT_VALUES[(unsigned char) c];
 }
 
 /**
@@ -135,27 +124,62 @@ static inline void set_number_error(edn_parser_t* parser, const char* start, con
     edn_parser_set_error(parser, EDN_ERROR_INVALID_NUMBER, message, start, parser->current);
 }
 
-static inline bool scan_number_digits(edn_parser_t* parser, const char* start, uint8_t radix) {
-#ifndef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+/* Only decimal tokens pass NULL because they can still become floats or
+ * ratios. For prefixed integers, UINT64_MAX marks an overflow across digit
+ * groups. The remaining digits and separators still need validation. */
+static inline const char* scan_digit_run(const char* p, const char* end, uint8_t radix,
+                                         uint64_t* magnitude) {
+    if (!magnitude) {
+        while (p < end && (unsigned) (*p - '0') < 10)
+            p++;
+        return p;
+    }
+
+    if (*magnitude != UINT64_MAX) {
+        uint64_t value = *magnitude;
+        const uint64_t limit = (uint64_t) INT64_MAX + 1;
+        /* Below this bound even appending 35 in base 36 fits. */
+        const uint64_t safe = (limit - 35) / 36;
+        while (p < end) {
+            unsigned digit = digit_value(*p);
+            if (digit >= radix)
+                break;
+            if (value > safe && value > (limit - digit) / radix) {
+                *magnitude = UINT64_MAX;
+                goto skip_digits;
+            }
+            value = value * radix + digit;
+            p++;
+        }
+        *magnitude = value;
+        return p;
+    }
+
+skip_digits:
+    while (p < end && digit_value(*p) < radix)
+        p++;
+    return p;
+}
+
+static inline bool scan_number_digits(edn_parser_t* parser, const char* start, uint8_t radix,
+                                      uint64_t* magnitude) {
+    const char* p = scan_digit_run(parser->current, parser->end, radix, magnitude);
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    while (p < parser->end && *p == '_') {
+        do {
+            p++;
+        } while (p < parser->end && *p == '_');
+        const char* next = scan_digit_run(p, parser->end, radix, magnitude);
+        if (next == p) {
+            parser->current = p;
+            set_number_error(parser, start, "Expected digit after underscore");
+            return false;
+        }
+        p = next;
+    }
+#else
     (void) start;
 #endif
-    const char* p = parser->current;
-    const char* end = parser->end;
-    while (p < end && is_digit_in_radix(*p, radix)) {
-        p++;
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        if (p < end && *p == '_') {
-            do {
-                p++;
-            } while (p < end && *p == '_');
-            if (p == end || !is_digit_in_radix(*p, radix)) {
-                parser->current = p;
-                set_number_error(parser, start, "Expected digit after underscore");
-                return false;
-            }
-        }
-#endif
-    }
     parser->current = p;
     return true;
 }
@@ -191,7 +215,7 @@ static const char* scan_ratio_denominator(edn_parser_t* parser, const char* star
         return NULL;
     }
 
-    if (!scan_number_digits(parser, start, 10))
+    if (!scan_number_digits(parser, start, 10, NULL))
         return NULL;
     c = peek_char(parser);
     if (c == 'N' || c == 'M' || c == '/') {
@@ -278,183 +302,50 @@ static inline void set_bigdec(edn_value_t* value, const char* decimal, size_t le
     value->as.bigdec.cleaned = NULL; /* Lazy cleaning */
 }
 
-/**
- * Parse integer with overflow detection for int64_t.
- * 
- * Three-tier strategy:
- * 1. Ultra-fast: 1-3 decimal digits (no overflow check needed)
- * 2. SWAR: 8-digit chunks for long decimals (5x scalar speed)
- * 3. General: Scalar with full overflow detection
- * 
- * Skips underscores if EDN_ENABLE_EXPERIMENTAL_EXTENSION is enabled.
- * Returns false on overflow.
- */
-static bool parse_int64_from_buffer(const char* start, const char* end, int64_t* out, uint8_t radix,
-                                    bool negative) {
-    const char* ptr = start;
+static inline int64_t signed_magnitude(uint64_t value, bool negative) {
+    if (!negative)
+        return (int64_t) value;
+    return value == (uint64_t) INT64_MAX + 1 ? INT64_MIN : -(int64_t) value;
+}
 
-    /* Ultra-fast path: 1-3 decimal digits (no overflow check needed) */
-    if (radix == 10 && (end - ptr) <= 3) {
-        int64_t value = 0;
-        const char* digit_ptr = ptr;
-
-        while (digit_ptr < end) {
-            char c = *digit_ptr;
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            if (c == '_') {
-                digit_ptr++;
-                continue;
-            }
-#endif
-            if (c < '0' || c > '9')
-                break;
-            value = value * 10 + (c - '0');
-            digit_ptr++;
-        }
-
-        if (digit_ptr > ptr) {
-            *out = negative ? -value : value;
-            return true;
-        }
-    }
-
+static bool parse_decimal_int64(const char* ptr, const char* end, int64_t* out, bool negative) {
     uint64_t value = 0;
-    const uint64_t max_val = negative ? ((uint64_t) INT64_MAX + 1) : (uint64_t) INT64_MAX;
-    const uint64_t cutoff = max_val / radix;
-    const uint64_t cutlim = max_val % radix;
-
-    /* SWAR fast path: 8-digit chunks for decimal radix */
-    if (radix == 10) {
+    if (end - ptr <= 3) {
+        while (ptr < end) {
+            char c = *ptr++;
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        /* With underscores enabled, try SWAR for 8-digit chunks without underscores */
-        while ((end - ptr) >= 8) {
-            /* Check if next 8 bytes are all digits (no underscores) */
-            if (is_made_of_eight_digits_fast(ptr)) {
-                uint32_t eight_digits = parse_eight_digits_unrolled(ptr);
-
-                const uint64_t multiplier = 100000000;
-                if (value > max_val / multiplier) {
-                    return false; /* Overflow */
-                }
-
-                uint64_t new_value = value * multiplier + eight_digits;
-
-                if (new_value < value) {
-                    return false; /* Overflow */
-                }
-
-                if (new_value > max_val) {
-                    return false; /* Overflow */
-                }
-
-                value = new_value;
-                ptr += 8;
-            } else {
-                /* Has underscore or non-digit, fall back to scalar */
-                break;
-            }
-        }
-
-        /* Process remaining digits (or all digits if SWAR wasn't used) */
-        while (ptr < end) {
-            char c = *ptr;
-            if (c == '_') {
-                ptr++;
+            if (c == '_')
                 continue;
-            }
-            if (c < '0' || c > '9') {
-                break;
-            }
-
-            int digit = c - '0';
-
-            if (value > cutoff || (value == cutoff && (uint64_t) digit > cutlim)) {
-                return false; /* Overflow */
-            }
-
-            value = value * 10 + digit;
-            ptr++;
-        }
-#else
-        /* Without underscores, always try SWAR first */
-        while ((end - ptr) >= 8) {
-            if (is_made_of_eight_digits_fast(ptr)) {
-                uint32_t eight_digits = parse_eight_digits_unrolled(ptr);
-
-                const uint64_t multiplier = 100000000;
-                if (value > max_val / multiplier) {
-                    return false; /* Overflow */
-                }
-
-                uint64_t new_value = value * multiplier + eight_digits;
-
-                if (new_value < value) {
-                    return false; /* Overflow */
-                }
-
-                if (new_value > max_val) {
-                    return false; /* Overflow */
-                }
-
-                value = new_value;
-                ptr += 8;
-            } else {
-                break;
-            }
-        }
-
-        /* Process remaining digits */
-        while (ptr < end) {
-            char c = *ptr;
-            if (c < '0' || c > '9') {
-                break;
-            }
-
-            int digit = c - '0';
-
-            if (value > cutoff || (value == cutoff && (uint64_t) digit > cutlim)) {
-                return false; /* Overflow */
-            }
-
-            value = value * 10 + digit;
-            ptr++;
-        }
 #endif
-    } else {
-        /* Non-decimal radix: use scalar loop with overflow detection */
-        while (ptr < end) {
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-            if (*ptr == '_') {
-                ptr++;
-                continue;
-            }
-#endif
-            int digit = digit_value(*ptr, radix);
-            if (digit < 0) {
-                break;
-            }
-
-            if (value > cutoff || (value == cutoff && (uint64_t) digit > cutlim)) {
-                return false; /* Overflow */
-            }
-
-            value = value * radix + digit;
-            ptr++;
+            value = value * 10 + (unsigned) (c - '0');
         }
+        *out = negative ? -(int64_t) value : (int64_t) value;
+        return true;
+    }
+    const uint64_t limit = (uint64_t) INT64_MAX + negative;
+
+    while (end - ptr >= 8 && is_made_of_eight_digits_fast(ptr)) {
+        const uint64_t multiplier = 100000000;
+        if (value > limit / multiplier)
+            return false;
+        value = value * multiplier + parse_eight_digits_unrolled(ptr);
+        if (value > limit)
+            return false;
+        ptr += 8;
     }
 
-    /* Convert magnitude (in `value`) to signed int64 without invoking signed
-     * overflow on INT64_MIN. The cutoff/cutlim checks above guarantee
-     * value <= (uint64_t)INT64_MAX + (negative ? 1 : 0). */
-    if (negative) {
-        if (value == (uint64_t) INT64_MAX + 1u) {
-            *out = INT64_MIN;
-        } else {
-            *out = -(int64_t) value;
-        }
-    } else {
-        *out = (int64_t) value;
+    while (ptr < end) {
+        char c = *ptr++;
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        if (c == '_')
+            continue;
+#endif
+        unsigned digit = (unsigned) (c - '0');
+        if (value > limit / 10 || (value == limit / 10 && digit > limit % 10))
+            return false;
+        value = value * 10 + digit;
     }
+    *out = signed_magnitude(value, negative);
     return true;
 }
 
@@ -657,13 +548,14 @@ typedef enum { INTEGER_HEX, INTEGER_OCTAL, INTEGER_RADIX } integer_notation_t;
 static edn_value_t* read_prefixed_integer(edn_parser_t* parser, const char* start, bool negative,
                                           uint8_t radix, integer_notation_t notation) {
     const char* digits = parser->current;
-    if (!is_digit_in_radix(peek_char(parser), radix)) {
+    if (digit_value(peek_char(parser)) >= radix) {
         const char* message = notation == INTEGER_RADIX ? "Expected digit after radix specifier"
                                                         : "Expected hex digit after 0x";
         set_number_error(parser, start, message);
         return NULL;
     }
-    if (!scan_number_digits(parser, start, radix))
+    uint64_t magnitude = 0;
+    if (!scan_number_digits(parser, start, radix, &magnitude))
         return NULL;
     const char* end = parser->current;
     char c = peek_char(parser);
@@ -695,12 +587,11 @@ static edn_value_t* read_prefixed_integer(edn_parser_t* parser, const char* star
         return NULL;
     }
     value->arena = parser->arena;
-    int64_t num;
-    if (bigint || !parse_int64_from_buffer(digits, end, &num, radix, negative)) {
+    if (bigint || magnitude > (uint64_t) INT64_MAX + negative) {
         set_bigint(value, digits, end - digits, negative, radix);
     } else {
         value->type = EDN_TYPE_INT;
-        value->as.integer = num;
+        value->as.integer = signed_magnitude(magnitude, negative);
     }
     value->source_start = start - parser->input;
     value->source_end = parser->current - parser->input;
@@ -827,7 +718,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         goto create_integer_zero;
     }
 
-    if (!scan_number_digits(parser, start, 10))
+    if (!scan_number_digits(parser, start, 10, NULL))
         return NULL;
     c = peek_char(parser);
 
@@ -853,7 +744,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         }
 #endif
 
-        if (!scan_number_digits(parser, start, 10))
+        if (!scan_number_digits(parser, start, 10, NULL))
             return NULL;
         c = peek_char(parser);
     }
@@ -877,7 +768,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
             return NULL;
         }
 
-        if (!scan_number_digits(parser, start, 10))
+        if (!scan_number_digits(parser, start, 10, NULL))
             return NULL;
         c = peek_char(parser);
     }
@@ -918,10 +809,8 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         const char* denom_end = parser->current;
         int64_t numerator;
         int64_t denominator;
-        bool numer_overflow =
-            !parse_int64_from_buffer(digits_start, digits_end, &numerator, 10, negative);
-        bool denom_overflow =
-            !parse_int64_from_buffer(denom_start, denom_end, &denominator, 10, false);
+        bool numer_overflow = !parse_decimal_int64(digits_start, digits_end, &numerator, negative);
+        bool denom_overflow = !parse_decimal_int64(denom_start, denom_end, &denominator, false);
 
         if (numer_overflow || denom_overflow) {
             if (!denom_overflow && denominator == 1) {
@@ -976,7 +865,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     } else {
         /* Try to fit in int64 */
         int64_t num;
-        if (parse_int64_from_buffer(digits_start, digits_end, &num, 10, negative)) {
+        if (parse_decimal_int64(digits_start, digits_end, &num, negative)) {
             value->type = EDN_TYPE_INT;
             value->as.integer = num;
         } else {

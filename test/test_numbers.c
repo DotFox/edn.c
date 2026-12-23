@@ -521,6 +521,43 @@ TEST(radix_digit_m) {
     }
 }
 
+TEST(prefixed_integer_limits) {
+    const struct {
+        const char* text;
+        int64_t expected;
+    } integers[] = {
+        {"0x7fffffffffffffff", INT64_MAX},      {"-0X8000000000000000", INT64_MIN},
+        {"0777777777777777777777", INT64_MAX},  {"-01000000000000000000000", INT64_MIN},
+        {"36r1Y2P0IJ32E8E7", INT64_MAX},        {"-36r1Y2P0IJ32E8E8", INT64_MIN},
+        {"-10r9223372036854775808", INT64_MIN},
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        {"-0x8000__0000_0000_0000", INT64_MIN},
+#endif
+    };
+    for (size_t i = 0; i < sizeof(integers) / sizeof(integers[0]); i++) {
+        edn_result_t r = edn_read_document(integers[i].text, 0);
+        assert_int_eq(r.error, EDN_OK);
+        int64_t value;
+        assert(edn_int64_get(r.value, &value));
+        assert_int_eq(value, integers[i].expected);
+        edn_free(r.value);
+    }
+
+    const char* bigints[] = {
+        "0x8000000000000000",   "-0x8000000000000001", "01000000000000000000000",
+        "36r1Y2P0IJ32E8E8",     "-36r1Y2P0IJ32E8E9",   "0x100000000000000000000000000000000",
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        "0x8000000000000000_0",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(bigints) / sizeof(bigints[0]); i++) {
+        edn_result_t r = edn_read_document(bigints[i], 0);
+        assert_int_eq(r.error, EDN_OK);
+        assert_int_eq(edn_type(r.value), EDN_TYPE_BIGINT);
+        edn_free(r.value);
+    }
+}
+
 #endif /* EDN_ENABLE_CLOJURE_EXTENSION */
 
 TEST(scan_number_bigint_suffix_only_decimal) {
@@ -1978,6 +2015,7 @@ int main(void) {
     run_test_scan_number_bigint_suffix_hex();
     run_test_bigdec_suffix_requires_decimal_notation();
     run_test_radix_digit_m();
+    run_test_prefixed_integer_limits();
 #endif
     run_test_scan_number_bigint_suffix_only_decimal();
     run_test_scan_number_bigint_suffix_on_float_invalid();
