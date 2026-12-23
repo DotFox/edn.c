@@ -364,6 +364,9 @@ TEST(number_boundaries) {
     compare_error("1e2_");
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     compare_vector("[0xA__B 07__7 36rM_N]");
+    compare_error("[0xF_FM]");
+    compare_error("[02_3M]");
+    compare_error("[2r10_1M]");
     compare_error("[0xFF_N]");
     compare_error("[07_7_, 1]");
 #endif
@@ -371,6 +374,11 @@ TEST(number_boundaries) {
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     compare_vector("[1/2\\a 0xff\\b]");
     compare_vector("[1. 1.e3 1.M -0. +0.E-2M]");
+    compare_vector("[0M 42M 1.50M 1e3M 0xFFN 077N 23rM 36rAM]");
+    compare_error("0xFFM");
+    compare_error("[0\n -023M]");
+    compare_error("[2r101M 1]");
+    compare_error("22r1M");
 #else
     compare_error("1.");
     compare_error("[0\n 1.e3]");

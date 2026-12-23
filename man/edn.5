@@ -99,6 +99,10 @@ infinity and not\-a\-number.
 .sp
 A decimal integer or float with the suffix \fBM\fP is an \fBEDN_TYPE_BIGDEC\fP:
 \fB1.50M\fP, \fB42M\fP, \fB1e3M\fP\&. Its text is kept as written.
+.sp
+Hexadecimal, octal and explicit\-radix integers do not take the \fBM\fP
+suffix. For example, \fB0xFFM\fP, \fB023M\fP and \fB2r101M\fP are invalid. In bases
+23 through 36, \fBM\fP is a digit with value 22, so \fB23r1M\fP reads as 45.
 .SS Ratios
 .sp
 \fIClojure extension:\fP two decimal integers separated by \fB/\fP form a ratio:

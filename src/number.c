@@ -651,6 +651,63 @@ bool edn_parse_double(const char* start, const char* end, double* out) {
     return true;
 }
 
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+typedef enum { INTEGER_HEX, INTEGER_OCTAL, INTEGER_RADIX } integer_notation_t;
+
+static edn_value_t* read_prefixed_integer(edn_parser_t* parser, const char* start, bool negative,
+                                          uint8_t radix, integer_notation_t notation) {
+    const char* digits = parser->current;
+    if (!is_digit_in_radix(peek_char(parser), radix)) {
+        const char* message = notation == INTEGER_RADIX ? "Expected digit after radix specifier"
+                                                        : "Expected hex digit after 0x";
+        set_number_error(parser, start, message);
+        return NULL;
+    }
+    if (!scan_number_digits(parser, start, radix))
+        return NULL;
+    const char* end = parser->current;
+    char c = peek_char(parser);
+
+    /* In bases 23 and above the digit scanner has already consumed M. */
+    if (c == 'M') {
+        advance_char(parser);
+        set_number_error(parser, start, "BigDecimal suffix requires decimal notation");
+        return NULL;
+    }
+    bool bigint = notation != INTEGER_RADIX && c == 'N';
+    if (bigint)
+        advance_char(parser);
+    if (peek_char(parser) == '/') {
+        const char* message = "Ratio notation not allowed with radix integers";
+        if (notation == INTEGER_HEX)
+            message = "Ratio notation not allowed with hexadecimal integers";
+        else if (notation == INTEGER_OCTAL)
+            message = "Ratio notation not allowed with octal integers";
+        set_number_error(parser, start, message);
+        return NULL;
+    }
+    if (!validate_number_delimiter(parser, start))
+        return NULL;
+
+    edn_value_t* value = edn_arena_alloc_value(parser->arena);
+    if (!value) {
+        set_number_error(parser, start, "Out of memory");
+        return NULL;
+    }
+    value->arena = parser->arena;
+    int64_t num;
+    if (bigint || !parse_int64_from_buffer(digits, end, &num, radix, negative)) {
+        set_bigint(value, digits, end - digits, negative, radix);
+    } else {
+        value->type = EDN_TYPE_INT;
+        value->as.integer = num;
+    }
+    value->source_start = start - parser->input;
+    value->source_end = parser->current - parser->input;
+    return value;
+}
+#endif
+
 /**
  * Main entry point for number parsing.
  *
@@ -661,7 +718,6 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     const char* start = parser->current;
     const char* digits_start = start;
     bool negative = false;
-    uint8_t radix = 10;
     bool has_decimal_point = false;
     bool has_exponent = false;
 
@@ -691,17 +747,13 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
                 radix_val = radix_val * 10 + (*p - '0');
             }
 
-            if (radix_val >= 2 && radix_val <= 36) {
-                /* Valid radix notation */
-                radix = (uint8_t) radix_val;
-                parser->current = r_pos + 1; /* Skip past 'r' */
-                digits_start = parser->current;
-                c = peek_char(parser);
-                goto parse_radix_digits;
-            } else {
+            if (radix_val < 2 || radix_val > 36) {
                 set_number_error(parser, start, "Radix must be between 2 and 36");
                 return NULL;
             }
+            parser->current = r_pos + 1;
+            return read_prefixed_integer(parser, start, negative, (uint8_t) radix_val,
+                                         INTEGER_RADIX);
         }
     }
 #endif
@@ -720,23 +772,12 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         }
 
         if (c == 'x' || c == 'X') {
-            /* Hexadecimal: 0xFF */
-            radix = 16;
             advance_char(parser);
-            digits_start = parser->current;
-            goto parse_hex_digits;
+            return read_prefixed_integer(parser, start, negative, 16, INTEGER_HEX);
         }
 
-        if (c >= '1' && c <= '7') {
-            /* Octal: 0777. Reset digits_start to exclude the leading '0',
-             * matching the hex `0x` convention. The zero-loop above also
-             * means inputs like "00077N" canonicalize to a stored slice of
-             * "77" — hex does not canonicalize this way (no zero-loop
-             * runs after `0x`). */
-            radix = 8;
-            digits_start = parser->current;
-            goto parse_octal_digits;
-        }
+        if (c >= '1' && c <= '7')
+            return read_prefixed_integer(parser, start, negative, 8, INTEGER_OCTAL);
 
         if (c == '8' || c == '9') {
             /* Invalid: 08 or 09 */
@@ -849,7 +890,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     const char* denom_start = NULL;
 #endif
 
-    if (c == 'N' && radix == 10 && !has_decimal_point && !has_exponent) {
+    if (c == 'N' && !has_decimal_point && !has_exponent) {
         is_bigint_suffix = true;
         advance_char(parser);
     } else if (c == 'M') {
@@ -857,7 +898,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         advance_char(parser);
     }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    else if (c == '/' && radix == 10 && !has_decimal_point && !has_exponent) {
+    else if (c == '/' && !has_decimal_point && !has_exponent) {
         denom_start = scan_ratio_denominator(parser, start);
         if (!denom_start)
             return NULL;
@@ -924,7 +965,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         set_bigdec(value, digits_start, digits_end - digits_start, negative);
     } else if (is_bigint_suffix) {
         /* BigInt - store pointer to digits with underscores */
-        set_bigint(value, digits_start, digits_end - digits_start, negative, radix);
+        set_bigint(value, digits_start, digits_end - digits_start, negative, 10);
     } else if (has_decimal_point || has_exponent) {
         /* Double */
         value->type = EDN_TYPE_FLOAT;
@@ -935,12 +976,12 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     } else {
         /* Try to fit in int64 */
         int64_t num;
-        if (parse_int64_from_buffer(digits_start, digits_end, &num, radix, negative)) {
+        if (parse_int64_from_buffer(digits_start, digits_end, &num, 10, negative)) {
             value->type = EDN_TYPE_INT;
             value->as.integer = num;
         } else {
             /* Overflow - becomes BigInt */
-            set_bigint(value, digits_start, digits_end - digits_start, negative, radix);
+            set_bigint(value, digits_start, digits_end - digits_start, negative, 10);
         }
     }
 
@@ -950,192 +991,6 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     value->source_start = start - parser->input;
     value->source_end = parser->current - parser->input;
     return value;
-
-#ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    /* Radix notation parsing (2r1010, 16rFF, 36rZZ, etc.) */
-parse_radix_digits:
-    is_bigint_suffix = false; /* Reset suffix flag */
-    is_bigdec_suffix = false; /* Reset suffix flag */
-    c = peek_char(parser);
-
-    /* Must have at least one digit */
-    if (!is_digit_in_radix(c, radix)) {
-        set_number_error(parser, start, "Expected digit after radix specifier");
-        return NULL;
-    }
-
-    if (!scan_number_digits(parser, start, radix))
-        return NULL;
-    c = peek_char(parser);
-    digits_end = parser->current;
-
-    /* Radix notation cannot have N suffix (N might be a digit in base > 23) */
-    /* But can have M suffix */
-    if (c == 'M') {
-        is_bigdec_suffix = true;
-        advance_char(parser);
-    }
-
-    /* Reject ratio notation with non-decimal radix */
-    if (c == '/') {
-        set_number_error(parser, start, "Ratio notation not allowed with radix integers");
-        return NULL;
-    }
-
-    value = edn_arena_alloc_value(parser->arena);
-    if (!value) {
-        set_number_error(parser, start, "Out of memory");
-        return NULL;
-    }
-    value->arena = parser->arena;
-
-    if (is_bigdec_suffix) {
-        set_bigdec(value, digits_start, digits_end - digits_start, negative);
-    } else {
-        int64_t num;
-        if (parse_int64_from_buffer(digits_start, digits_end, &num, radix, negative)) {
-            value->type = EDN_TYPE_INT;
-            value->as.integer = num;
-        } else {
-            set_bigint(value, digits_start, digits_end - digits_start, negative, radix);
-        }
-    }
-
-    if (!validate_number_delimiter(parser, start)) {
-        return NULL;
-    }
-    value->source_start = start - parser->input;
-    value->source_end = parser->current - parser->input;
-    return value;
-
-    /* Hexadecimal parsing */
-parse_hex_digits:
-    is_bigint_suffix = false; /* Reset suffix flag */
-    is_bigdec_suffix = false; /* Reset suffix flag */
-    c = peek_char(parser);
-
-    /* Must have at least one hex digit */
-    if (!is_digit_in_radix(c, 16)) {
-        set_number_error(parser, start, "Expected hex digit after 0x");
-        return NULL;
-    }
-
-    if (!scan_number_digits(parser, start, 16))
-        return NULL;
-    c = peek_char(parser);
-    digits_end = parser->current;
-
-    /* Check for N or M suffix */
-    if (c == 'N') {
-        /* N suffix forces BigInt */
-        is_bigint_suffix = true;
-        advance_char(parser);
-        c = peek_char(parser);
-    } else if (c == 'M') {
-        is_bigdec_suffix = true;
-        advance_char(parser);
-        c = peek_char(parser);
-    }
-
-    /* Reject ratio notation with hexadecimal */
-    if (c == '/') {
-        set_number_error(parser, start, "Ratio notation not allowed with hexadecimal integers");
-        return NULL;
-    }
-
-    value = edn_arena_alloc_value(parser->arena);
-    if (!value) {
-        set_number_error(parser, start, "Out of memory");
-        return NULL;
-    }
-    value->arena = parser->arena;
-
-    if (is_bigdec_suffix) {
-        set_bigdec(value, digits_start, digits_end - digits_start, negative);
-    } else if (is_bigint_suffix) {
-        /* N suffix forces BigInt representation */
-        set_bigint(value, digits_start, digits_end - digits_start, negative, 16);
-    } else {
-        int64_t num;
-        if (parse_int64_from_buffer(digits_start, digits_end, &num, 16, negative)) {
-            value->type = EDN_TYPE_INT;
-            value->as.integer = num;
-        } else {
-            set_bigint(value, digits_start, digits_end - digits_start, negative, 16);
-        }
-    }
-
-    if (!validate_number_delimiter(parser, start)) {
-        return NULL;
-    }
-    value->source_start = start - parser->input;
-    value->source_end = parser->current - parser->input;
-    return value;
-
-    /* Octal parsing */
-parse_octal_digits:
-    is_bigint_suffix = false; /* Reset suffix flag */
-    is_bigdec_suffix = false; /* Reset suffix flag */
-    c = peek_char(parser);
-
-    /* Must have at least one octal digit */
-    if (!is_digit_in_radix(c, 8)) {
-        set_number_error(parser, start, "Expected octal digit");
-        return NULL;
-    }
-
-    if (!scan_number_digits(parser, start, 8))
-        return NULL;
-    c = peek_char(parser);
-    digits_end = parser->current;
-
-    /* Check for N or M suffix */
-    if (c == 'N') {
-        /* N suffix forces BigInt */
-        is_bigint_suffix = true;
-        advance_char(parser);
-        c = peek_char(parser);
-    } else if (c == 'M') {
-        is_bigdec_suffix = true;
-        advance_char(parser);
-        c = peek_char(parser); /* Update c after advancing past M */
-    }
-
-    /* Reject ratio notation with octal */
-    if (c == '/') {
-        set_number_error(parser, start, "Ratio notation not allowed with octal integers");
-        return NULL;
-    }
-
-    value = edn_arena_alloc_value(parser->arena);
-    if (!value) {
-        set_number_error(parser, start, "Out of memory");
-        return NULL;
-    }
-    value->arena = parser->arena;
-
-    if (is_bigdec_suffix) {
-        set_bigdec(value, digits_start, digits_end - digits_start, negative);
-    } else if (is_bigint_suffix) {
-        /* N suffix forces BigInt representation */
-        set_bigint(value, digits_start, digits_end - digits_start, negative, 8);
-    } else {
-        int64_t num;
-        if (parse_int64_from_buffer(digits_start, digits_end, &num, 8, negative)) {
-            value->type = EDN_TYPE_INT;
-            value->as.integer = num;
-        } else {
-            set_bigint(value, digits_start, digits_end - digits_start, negative, 8);
-        }
-    }
-
-    if (!validate_number_delimiter(parser, start)) {
-        return NULL;
-    }
-    value->source_start = start - parser->input;
-    value->source_end = parser->current - parser->input;
-    return value;
-#endif
 
     /* Special cases for zero */
 create_integer_zero:

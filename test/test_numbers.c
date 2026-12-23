@@ -485,16 +485,40 @@ TEST(scan_number_bigint_suffix_negative) {
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
 
 TEST(scan_number_bigint_suffix_hex) {
-    /* Hex numbers don't support N suffix - N is a hex digit */
     const char* input = "0xDEADBEEFN";
     edn_result_t r = edn_read(input, 0);
 
     assert(r.error == EDN_OK);
-    assert(r.value != NULL);
-    assert(r.value->type == EDN_TYPE_INT ||
-           r.value->type == EDN_TYPE_BIGINT); /* N is treated as hex digit, not suffix */
-
+    assert(edn_type(r.value) == EDN_TYPE_BIGINT);
     edn_free(r.value);
+}
+
+TEST(bigdec_suffix_requires_decimal_notation) {
+    const char* inputs[] = {
+        "0xFFM",  "-0X10M", "023M",    "+077M", "2r101M", "10r42M", "16RFFM", "22r1M",
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        "0xF_FM", "02_3M",  "2r10_1M",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        edn_result_t r = edn_read_document(inputs[i], 0);
+        assert_int_eq(r.error, EDN_ERROR_INVALID_NUMBER);
+        assert_uint_eq(r.error_start.offset, 0);
+        assert_uint_eq(r.error_end.offset, strlen(inputs[i]));
+    }
+}
+
+TEST(radix_digit_m) {
+    for (int radix = 23; radix <= 36; radix++) {
+        char input[16];
+        snprintf(input, sizeof(input), "%dr1M", radix);
+        edn_result_t r = edn_read_document(input, 0);
+        assert_int_eq(r.error, EDN_OK);
+        int64_t value;
+        assert(edn_int64_get(r.value, &value));
+        assert_int_eq(value, radix + 22);
+        edn_free(r.value);
+    }
 }
 
 #endif /* EDN_ENABLE_CLOJURE_EXTENSION */
@@ -1952,6 +1976,8 @@ int main(void) {
     run_test_scan_number_bigint_suffix_negative();
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     run_test_scan_number_bigint_suffix_hex();
+    run_test_bigdec_suffix_requires_decimal_notation();
+    run_test_radix_digit_m();
 #endif
     run_test_scan_number_bigint_suffix_only_decimal();
     run_test_scan_number_bigint_suffix_on_float_invalid();

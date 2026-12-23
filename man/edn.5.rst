@@ -90,6 +90,10 @@ Big decimals
 A decimal integer or float with the suffix ``M`` is an ``EDN_TYPE_BIGDEC``:
 ``1.50M``, ``42M``, ``1e3M``. Its text is kept as written.
 
+Hexadecimal, octal and explicit-radix integers do not take the ``M``
+suffix. For example, ``0xFFM``, ``023M`` and ``2r101M`` are invalid. In bases
+23 through 36, ``M`` is a digit with value 22, so ``23r1M`` reads as 45.
+
 Ratios
 ------
 
