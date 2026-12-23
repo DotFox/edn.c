@@ -145,6 +145,18 @@ TEST(text_block_indentation_stripping) {
     edn_free(result.value);
 }
 
+TEST(text_block_zero_indentation) {
+    edn_result_t result = edn_read("\"\"\"\nfirst\n  second\"\"\"", 0);
+    assert(result.error == EDN_OK);
+    assert_str_eq(edn_string_get(result.value, NULL), "first\n  second");
+    edn_free(result.value);
+
+    result = edn_read("\"\"\"\n  first\nsecond\n\tthird\n  \"\"\"", 0);
+    assert(result.error == EDN_OK);
+    assert_str_eq(edn_string_get(result.value, NULL), "  first\nsecond\n\tthird\n");
+    edn_free(result.value);
+}
+
 TEST(text_block_indentation_closing_delimiter) {
     /* """
             line1
@@ -446,6 +458,19 @@ TEST(text_block_length_with_long_blank_line) {
     edn_free(result.value);
 }
 
+TEST(text_block_blank_line_allocation) {
+    char input[ARENA_INITIAL_SIZE + 32] = "\"\"\"\n  a\n";
+    char* blank = input + strlen(input);
+    memset(blank, ' ', ARENA_INITIAL_SIZE);
+    strcpy(blank + ARENA_INITIAL_SIZE, "\n  b\n  \"\"\"");
+
+    edn_result_t result = edn_read(input, 0);
+    assert(result.error == EDN_OK);
+    assert_str_eq(edn_string_get(result.value, NULL), "a\n\nb\n");
+    assert(result.value->arena->first->next == NULL);
+    edn_free(result.value);
+}
+
 TEST(text_block_write_escapes_quotes_and_backslashes) {
     /* """
        say "hi" \ there
@@ -511,6 +536,7 @@ int main(void) {
     RUN_TEST(text_block_closing_on_own_line);
     RUN_TEST(text_block_empty);
     RUN_TEST(text_block_indentation_stripping);
+    RUN_TEST(text_block_zero_indentation);
     RUN_TEST(text_block_indentation_closing_delimiter);
     RUN_TEST(text_block_indentation_closing_delimiter_at_line_start);
     RUN_TEST(text_block_trailing_whitespace_removed);
@@ -527,6 +553,7 @@ int main(void) {
     RUN_TEST(text_block_source_position);
     RUN_TEST(text_block_length_with_escaped_triple_quotes);
     RUN_TEST(text_block_length_with_long_blank_line);
+    RUN_TEST(text_block_blank_line_allocation);
     RUN_TEST(text_block_write_escapes_quotes_and_backslashes);
     RUN_TEST(text_block_write_escaped_triple_quotes);
 #else
