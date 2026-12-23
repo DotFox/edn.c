@@ -24,7 +24,7 @@
  */
 #define EDN_VERSION_MAJOR 1
 #define EDN_VERSION_MINOR 12
-#define EDN_VERSION_PATCH 2
+#define EDN_VERSION_PATCH 3
 
 #define EDN_VERSION_STRINGIFY_(x) #x
 #define EDN_VERSION_STRING_(a, b, c) \
