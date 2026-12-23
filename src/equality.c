@@ -96,13 +96,24 @@ static exact_number_t exact_number(const edn_value_t* value) {
     return n;
 }
 
-static int next_coefficient_digit(exact_number_t* n) {
-    while (n->digits < n->end) {
-        unsigned char c = (unsigned char) *n->digits++;
+static int next_number_digit(const char** digits, const char* end) {
+    while (*digits < end) {
+        unsigned char c = (unsigned char) **digits;
+        (*digits)++;
         if (c != '.' && c != '_')
             return c;
     }
     return -1;
+}
+
+static int compare_number_digits(const char* a, const char* a_end, const char* b,
+                                 const char* b_end) {
+    for (;;) {
+        int x = next_number_digit(&a, a_end);
+        int y = next_number_digit(&b, b_end);
+        if (x != y || x < 0)
+            return x - y;
+    }
 }
 
 static int next_exponent_digit(exponent_t* exp) {
@@ -138,15 +149,28 @@ static int compare_exact_numbers(const edn_value_t* left, const edn_value_t* rig
     exact_number_t b = exact_number(right);
     if (a.negative != b.negative)
         return a.negative ? -1 : 1;
-    for (;;) {
-        int x = next_coefficient_digit(&a);
-        int y = next_coefficient_digit(&b);
-        if (x != y)
-            return x - y;
-        if (x < 0)
-            return compare_scale(&a, &b);
-    }
+    int cmp = compare_number_digits(a.digits, a.end, b.digits, b.end);
+    return cmp ? cmp : compare_scale(&a, &b);
 }
+
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+static int compare_bigratios(const edn_value_t* a, const edn_value_t* b) {
+    if (a->as.bigratio.numer_negative != b->as.bigratio.numer_negative)
+        return a->as.bigratio.numer_negative ? -1 : 1;
+
+    const char* x = a->as.bigratio.numerator;
+    const char* y = b->as.bigratio.numerator;
+    int cmp = compare_number_digits(x, x + a->as.bigratio.numer_length, y,
+                                    y + b->as.bigratio.numer_length);
+    if (cmp)
+        return cmp;
+
+    x = a->as.bigratio.denominator;
+    y = b->as.bigratio.denominator;
+    return compare_number_digits(x, x + a->as.bigratio.denom_length, y,
+                                 y + b->as.bigratio.denom_length);
+}
+#endif
 
 /* Compare and hash the spelling produced by the default writer without
  * allocating an escaped copy of a text block. */
@@ -245,23 +269,8 @@ compare:
             return a->as.ratio.numerator == b->as.ratio.numerator &&
                    a->as.ratio.denominator == b->as.ratio.denominator;
 
-        case EDN_TYPE_BIGRATIO: {
-            if (a->as.bigratio.numer_negative != b->as.bigratio.numer_negative) {
-                return false;
-            }
-            if (a->as.bigratio.numer_length != b->as.bigratio.numer_length) {
-                return false;
-            }
-            if (a->as.bigratio.denom_length != b->as.bigratio.denom_length) {
-                return false;
-            }
-            if (memcmp(a->as.bigratio.numerator, b->as.bigratio.numerator,
-                       a->as.bigratio.numer_length) != 0) {
-                return false;
-            }
-            return memcmp(a->as.bigratio.denominator, b->as.bigratio.denominator,
-                          a->as.bigratio.denom_length) == 0;
-        }
+        case EDN_TYPE_BIGRATIO:
+            return compare_bigratios(a, b) == 0;
 #endif
 
         case EDN_TYPE_CHARACTER:
@@ -442,26 +451,8 @@ int edn_value_compare(const void* a_ptr, const void* b_ptr) {
             return 0;
         }
 
-        case EDN_TYPE_BIGRATIO: {
-            /* Lex order on (numer_negative, numer_length, numerator bytes,
-             * denom_length, denominator bytes). Mirrors BIGINT compare. */
-            if (a->as.bigratio.numer_negative != b->as.bigratio.numer_negative) {
-                return a->as.bigratio.numer_negative ? -1 : 1;
-            }
-            if (a->as.bigratio.numer_length != b->as.bigratio.numer_length) {
-                return (int) (a->as.bigratio.numer_length - b->as.bigratio.numer_length);
-            }
-            int cmp = memcmp(a->as.bigratio.numerator, b->as.bigratio.numerator,
-                             a->as.bigratio.numer_length);
-            if (cmp != 0) {
-                return cmp;
-            }
-            if (a->as.bigratio.denom_length != b->as.bigratio.denom_length) {
-                return (int) (a->as.bigratio.denom_length - b->as.bigratio.denom_length);
-            }
-            return memcmp(a->as.bigratio.denominator, b->as.bigratio.denominator,
-                          a->as.bigratio.denom_length);
-        }
+        case EDN_TYPE_BIGRATIO:
+            return compare_bigratios(a, b);
 #endif
 
         case EDN_TYPE_FLOAT:
@@ -525,6 +516,17 @@ int edn_value_compare(const void* a_ptr, const void* b_ptr) {
     }
 }
 
+static const uint64_t FNV_PRIME = 1099511628211ULL;
+
+static uint64_t hash_number_digits(uint64_t hash, const char* digits, const char* end) {
+    int digit;
+    while ((digit = next_number_digit(&digits, end)) >= 0) {
+        hash ^= (unsigned) digit;
+        hash *= FNV_PRIME;
+    }
+    return hash;
+}
+
 /**
  * Compute FNV-1a hash for an EDN value (internal, uncached).
  * 
@@ -533,7 +535,6 @@ int edn_value_compare(const void* a_ptr, const void* b_ptr) {
  */
 static uint64_t edn_value_hash_internal(const edn_value_t* value) {
     const uint64_t FNV_OFFSET_BASIS = 14695981039346656037ULL;
-    const uint64_t FNV_PRIME = 1099511628211ULL;
 
     if (value == NULL) {
         return FNV_OFFSET_BASIS;
@@ -583,11 +584,7 @@ static uint64_t edn_value_hash_internal(const edn_value_t* value) {
             }
             hash ^= n.negative;
             hash *= FNV_PRIME;
-            int digit;
-            while ((digit = next_coefficient_digit(&n)) >= 0) {
-                hash ^= (unsigned) digit;
-                hash *= FNV_PRIME;
-            }
+            hash = hash_number_digits(hash, n.digits, n.end);
             break;
         }
 
@@ -629,14 +626,12 @@ static uint64_t edn_value_hash_internal(const edn_value_t* value) {
         case EDN_TYPE_BIGRATIO: {
             hash ^= value->as.bigratio.numer_negative ? 1 : 0;
             hash *= FNV_PRIME;
-            for (size_t i = 0; i < value->as.bigratio.numer_length; i++) {
-                hash ^= (uint8_t) value->as.bigratio.numerator[i];
-                hash *= FNV_PRIME;
-            }
-            for (size_t i = 0; i < value->as.bigratio.denom_length; i++) {
-                hash ^= (uint8_t) value->as.bigratio.denominator[i];
-                hash *= FNV_PRIME;
-            }
+            const char* num = value->as.bigratio.numerator;
+            const char* den = value->as.bigratio.denominator;
+            hash = hash_number_digits(hash, num, num + value->as.bigratio.numer_length);
+            hash ^= '/';
+            hash *= FNV_PRIME;
+            hash = hash_number_digits(hash, den, den + value->as.bigratio.denom_length);
             break;
         }
 #endif

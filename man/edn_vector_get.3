@@ -172,6 +172,10 @@ of fractional digits minus the exponent. \fB1M\fP, \fB1.0M\fP and \fB1.00M\fP
 are distinct. \fB1.20e1M\fP, \fB1.20E+01M\fP and \fB12.0M\fP are equal.
 These comparisons are exact even for very long exponents.
 .IP \(bu 2
+Big ratios compare by sign, numerator and denominator without reducing
+the fraction. Digit grouping is ignored, so \fB1_0/9223372036854775808\fP
+and \fB10/9223372036854775808\fP are equal.
+.IP \(bu 2
 Ordinary strings compare by their spelling in the input. A text block
 compares as the ordinary string that \fBedn_write()\fP produces from its
 contents. The writer escapes double quotes and backslashes and leaves

@@ -913,6 +913,14 @@ TEST(exact_number_equality) {
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
         {"1_234.50e+0_1M", "12345.0M", true},
         {"0.0_0M", "0.0M", false},
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        {"1_0/9223372036854775808", "10/9223372036854775808", true},
+        {"-9__223_372_036_854_775_809/3", "-9223372036854775809/3", true},
+        {"1_0/9223372036854775808", "-10/9223372036854775808", false},
+        {"1_0/9223372036854775808", "11/9223372036854775808", false},
+        {"1_0/9223372036854775808", "10/9223372036854775809", false},
+        {"1_0/9223372036854775808", "20/18446744073709551616", false},
+#endif
 #endif
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -963,6 +971,30 @@ TEST(exact_number_keys) {
     free(text);
     edn_free(set);
 }
+
+#if defined(EDN_ENABLE_CLOJURE_EXTENSION) && defined(EDN_ENABLE_EXPERIMENTAL_EXTENSION)
+TEST(bigratio_grouped_keys) {
+    edn_result_t map =
+        edn_read_document("{1_0/9223372036854775808 :a 10/9223372036854775808 :b}", 0);
+    assert_int_eq(map.error, EDN_ERROR_DUPLICATE_KEY);
+
+    edn_result_t set = edn_read_document("#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 "
+                                         "9223372036854775809/3 9_223_372_036_854_775_809/3}",
+                                         0);
+    assert_int_eq(set.error, EDN_ERROR_DUPLICATE_ELEMENT);
+
+    const char* input = "#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 1_0/9223372036854775808}";
+    edn_value_t* values = parse_helper(input);
+    edn_value_t* key = parse_helper("10/9223372036854775808");
+    assert(values && key);
+    assert(edn_set_contains(values, key));
+    char* text = edn_write(values);
+    assert_str_eq(text, input);
+    free(text);
+    edn_free(key);
+    edn_free(values);
+}
+#endif
 
 /* BigInt equality */
 TEST(equal_bigint) {
@@ -1384,6 +1416,9 @@ int main(void) {
     /* BigInt */
     RUN_TEST(exact_number_equality);
     RUN_TEST(exact_number_keys);
+#if defined(EDN_ENABLE_CLOJURE_EXTENSION) && defined(EDN_ENABLE_EXPERIMENTAL_EXTENSION)
+    RUN_TEST(bigratio_grouped_keys);
+#endif
     RUN_TEST(equal_bigint);
     RUN_TEST(not_equal_bigint);
     RUN_TEST(not_equal_bigint_vs_int);

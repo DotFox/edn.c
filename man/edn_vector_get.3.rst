@@ -150,6 +150,9 @@ values as follows:
   of fractional digits minus the exponent. ``1M``, ``1.0M`` and ``1.00M``
   are distinct. ``1.20e1M``, ``1.20E+01M`` and ``12.0M`` are equal.
   These comparisons are exact even for very long exponents.
+- Big ratios compare by sign, numerator and denominator without reducing
+  the fraction. Digit grouping is ignored, so ``1_0/9223372036854775808``
+  and ``10/9223372036854775808`` are equal.
 - Ordinary strings compare by their spelling in the input. A text block
   compares as the ordinary string that ``edn_write()`` produces from its
   contents. The writer escapes double quotes and backslashes and leaves

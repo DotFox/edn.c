@@ -320,11 +320,6 @@ TEST(write_bigint_radix2_negative) {
     assert_true(bigint_roundtrip_equal("-2r1111"));
 }
 
-/* Big ratios: numerator and/or denominator overflow int64 range and so go
- * through the EDN_TYPE_BIGRATIO storage path rather than EDN_TYPE_RATIO.
- * `edn_value_equal` currently has no BIGRATIO case, so structural round-trip
- * is verified by checking that re-serializing the parsed output yields the
- * same byte sequence (serialization is a fixed point on this input). */
 static bool bigratio_serialization_fixed_point(const char* input) {
     char* once = write_roundtrip(input);
     if (once == NULL)
