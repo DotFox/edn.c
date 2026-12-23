@@ -110,10 +110,11 @@ numerator or the denominator does not fit in a signed 64\-bit integer the
 result is an \fBEDN_TYPE_BIGRATIO\fP, which is not reduced.
 .SS Underscores
 .sp
-\fIExperimental extension:\fP underscores may be placed between the digits of a
-number to group them: \fB1_000_000\fP, \fB3.141_592\fP, \fB0xDEAD_BEEF\fP\&. An
-underscore must not come directly before or after a decimal point, nor
-before an exponent or a suffix, and a number cannot start with one.
+\fIExperimental extension:\fP one or more underscores may separate digits,
+as in \fB1_000_000\fP, \fB3.141_592\fP, \fB1e1_0\fP and \fB4__2\fP\&. Each group of
+underscores must have a digit on both sides. With the Clojure extension,
+the digits must be valid in the given base. For example, \fB0xDEAD_BEEF\fP
+is valid and \fB0xFF_N\fP is invalid.
 .SH Strings
 .sp
 A string is enclosed in double quotes and may span several lines. These

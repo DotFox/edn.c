@@ -321,12 +321,37 @@ TEST(underscore_invalid_at_start) {
 }
 
 TEST(underscore_invalid_at_end) {
-    edn_result_t r = edn_read("123_", 0);
+    const char* inputs[] = {
+        "123_",  "1.2_",   "0.1_2__", "1e2_",  "-0E-1_0__", "1.2_e3", "1e2__M",
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        "0xFF_", "0xFF_N", "0xA__M",  "07_7_", "07_7_N",    "07__M",  "2r10_",  "16rFF__",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        edn_result_t r = edn_read_document(inputs[i], 0);
+        assert_int_eq(r.error, EDN_ERROR_INVALID_NUMBER);
+        assert_uint_eq(r.error_start.offset, 0);
+        assert_uint_eq(r.error_end.offset, strrchr(inputs[i], '_') - inputs[i] + 1);
+    }
+}
 
-    /* Should fail - underscore at end is invalid */
-    assert(r.error == EDN_ERROR_INVALID_NUMBER);
-
-    edn_free(r.value);
+TEST(underscore_consecutive_between_digits) {
+    const char* pairs[][2] = {
+        {"1.2__5", "1.25"},      {"1e+1__0", "1e10"}, {"0.0__5e-1__2M", "0.05e-12M"},
+#ifdef EDN_ENABLE_CLOJURE_EXTENSION
+        {"0xF__FN", "0xFFN"},    {"07__7N", "077N"},  {"2r1__0", "2r10"},
+        {"36rA__M_N", "36rAMN"},
+#endif
+    };
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        edn_result_t grouped = edn_read_document(pairs[i][0], 0);
+        edn_result_t plain = edn_read_document(pairs[i][1], 0);
+        assert_int_eq(grouped.error, EDN_OK);
+        assert_int_eq(plain.error, EDN_OK);
+        assert(edn_value_equal(grouped.value, plain.value));
+        edn_free(grouped.value);
+        edn_free(plain.value);
+    }
 }
 
 TEST(underscore_invalid_before_dot) {
@@ -534,6 +559,7 @@ int main(void) {
     run_test_underscore_integer_simple();
     run_test_underscore_integer_multiple();
     run_test_underscore_integer_many();
+    run_test_underscore_consecutive_between_digits();
     run_test_underscore_integer_negative();
     run_test_underscore_integer_large();
 

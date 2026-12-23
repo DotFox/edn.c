@@ -104,10 +104,11 @@ result is an ``EDN_TYPE_BIGRATIO``, which is not reduced.
 Underscores
 -----------
 
-*Experimental extension:* underscores may be placed between the digits of a
-number to group them: ``1_000_000``, ``3.141_592``, ``0xDEAD_BEEF``. An
-underscore must not come directly before or after a decimal point, nor
-before an exponent or a suffix, and a number cannot start with one.
+*Experimental extension:* one or more underscores may separate digits,
+as in ``1_000_000``, ``3.141_592``, ``1e1_0`` and ``4__2``. Each group of
+underscores must have a digit on both sides. With the Clojure extension,
+the digits must be valid in the given base. For example, ``0xDEAD_BEEF``
+is valid and ``0xFF_N`` is invalid.
 
 Strings
 =======

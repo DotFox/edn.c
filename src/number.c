@@ -56,16 +56,11 @@ static inline int digit_value(char c, uint8_t radix) {
     return (val >= 0 && val < radix) ? val : -1;
 }
 
-#if defined(EDN_ENABLE_CLOJURE_EXTENSION)
-
-/**
- * Check if character is a valid digit in current radix.
- */
 static inline bool is_digit_in_radix(char c, uint8_t radix) {
+    if (radix == 10)
+        return c >= '0' && c <= '9';
     return digit_value(c, radix) >= 0;
 }
-
-#endif /* EDN_ENABLE_CLOJURE_EXTENSION */
 
 /**
  * SWAR (SIMD Within A Register) - 8-digit parallel parsing.
@@ -138,6 +133,31 @@ static inline void advance_char(edn_parser_t* parser) {
  */
 static inline void set_number_error(edn_parser_t* parser, const char* start, const char* message) {
     edn_parser_set_error(parser, EDN_ERROR_INVALID_NUMBER, message, start, parser->current);
+}
+
+static inline bool scan_number_digits(edn_parser_t* parser, const char* start, uint8_t radix) {
+#ifndef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+    (void) start;
+#endif
+    const char* p = parser->current;
+    const char* end = parser->end;
+    while (p < end && is_digit_in_radix(*p, radix)) {
+        p++;
+#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
+        if (p < end && *p == '_') {
+            do {
+                p++;
+            } while (p < end && *p == '_');
+            if (p == end || !is_digit_in_radix(*p, radix)) {
+                parser->current = p;
+                set_number_error(parser, start, "Expected digit after underscore");
+                return false;
+            }
+        }
+#endif
+    }
+    parser->current = p;
+    return true;
 }
 
 static inline bool validate_number_delimiter(edn_parser_t* parser, const char* start) {
@@ -732,27 +752,9 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         goto create_integer_zero;
     }
 
-    /* Parse decimal digits */
-    while (c != '\0' && !is_delimiter((unsigned char) c)) {
-        if (c >= '0' && c <= '9') {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        else if (c == '_') {
-            advance_char(parser);
-            c = peek_char(parser);
-            /* Next must be digit or underscore */
-            if (c != '_' && (c < '0' || c > '9')) {
-                set_number_error(parser, start, "Invalid underscore position");
-                return NULL;
-            }
-        }
-#endif
-        else {
-            break;
-        }
-    }
+    if (!scan_number_digits(parser, start, 10))
+        return NULL;
+    c = peek_char(parser);
 
     /* Check for decimal point */
     if (c == '.') {
@@ -776,25 +778,13 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         }
 #endif
 
-        while ((c >= '0' && c <= '9')
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-               || c == '_'
-#endif
-        ) {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
+        if (!scan_number_digits(parser, start, 10))
+            return NULL;
+        c = peek_char(parser);
     }
 
     /* Check for exponent */
     if (c == 'e' || c == 'E') {
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        /* Check if previous character was underscore */
-        if (parser->current > digits_start && *(parser->current - 1) == '_') {
-            set_number_error(parser, start, "Underscore cannot be adjacent to exponent");
-            return NULL;
-        }
-#endif
         has_exponent = true;
     parse_exponent:
         advance_char(parser);
@@ -812,14 +802,9 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
             return NULL;
         }
 
-        while ((c >= '0' && c <= '9')
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-               || c == '_'
-#endif
-        ) {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
+        if (!scan_number_digits(parser, start, 10))
+            return NULL;
+        c = peek_char(parser);
     }
 
     /* Check for suffixes */
@@ -830,16 +815,6 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     bool is_ratio = false;
     const char* denom_start = NULL;
     const char* denom_end = NULL;
-#endif
-
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-    /* Check if previous character was underscore before suffix */
-    if (c == 'N' || c == 'M' || c == '/') {
-        if (parser->current > digits_start && *(parser->current - 1) == '_') {
-            set_number_error(parser, start, "Underscore cannot be adjacent to suffix");
-            return NULL;
-        }
-    }
 #endif
 
     if (c == 'N' && radix == 10 && !has_decimal_point && !has_exponent) {
@@ -1010,27 +985,9 @@ parse_radix_digits:
         return NULL;
     }
 
-    while (c != '\0' && !is_delimiter((unsigned char) c)) {
-        if (is_digit_in_radix(c, radix)) {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        else if (c == '_') {
-            advance_char(parser);
-            c = peek_char(parser);
-            /* Next must be digit or underscore */
-            if (!is_digit_in_radix(c, radix) && c != '_') {
-                set_number_error(parser, start, "Invalid underscore position");
-                return NULL;
-            }
-        }
-#endif
-        else {
-            break;
-        }
-    }
-
+    if (!scan_number_digits(parser, start, radix))
+        return NULL;
+    c = peek_char(parser);
     digits_end = parser->current;
 
     /* Radix notation cannot have N suffix (N might be a digit in base > 23) */
@@ -1084,22 +1041,9 @@ parse_hex_digits:
         return NULL;
     }
 
-    while (c != '\0' && !is_delimiter((unsigned char) c)) {
-        if (is_digit_in_radix(c, 16)) {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        else if (c == '_') {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-#endif
-        else {
-            break;
-        }
-    }
-
+    if (!scan_number_digits(parser, start, 16))
+        return NULL;
+    c = peek_char(parser);
     digits_end = parser->current;
 
     /* Check for N or M suffix */
@@ -1161,22 +1105,9 @@ parse_octal_digits:
         return NULL;
     }
 
-    while (c != '\0' && !is_delimiter((unsigned char) c)) {
-        if (is_digit_in_radix(c, 8)) {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-#ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
-        else if (c == '_') {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-#endif
-        else {
-            break;
-        }
-    }
-
+    if (!scan_number_digits(parser, start, 8))
+        return NULL;
+    c = peek_char(parser);
     digits_end = parser->current;
 
     /* Check for N or M suffix */
