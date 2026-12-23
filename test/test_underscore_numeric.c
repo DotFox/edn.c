@@ -306,6 +306,38 @@ TEST(underscore_radix_36) {
     edn_free(r.value);
 }
 
+TEST(underscore_ratio_denominator) {
+    const char* pairs[][2] = {
+        {"3/1_000", "3/1000"},
+        {"3/1__000", "3/1000"},
+        {"-1_500/2_000", "-3/4"},
+        {"2_000/1_000", "2"},
+        {"0/1_000", "0"},
+        {"-0/9_223_372_036_854_775_808", "0"},
+        {"1/9_223_372_036_854_775_807", "1/9223372036854775807"},
+    };
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        edn_result_t grouped = edn_read_document(pairs[i][0], 0);
+        edn_result_t expected = edn_read_document(pairs[i][1], 0);
+        assert_int_eq(grouped.error, EDN_OK);
+        assert_int_eq(expected.error, EDN_OK);
+        assert(edn_value_equal(grouped.value, expected.value));
+        edn_free(grouped.value);
+        edn_free(expected.value);
+    }
+}
+
+TEST(underscore_invalid_ratio_denominator) {
+    const char* inputs[] = {
+        "3/_1000", "3/1000_", "3/0_01", "3/0_0", "3/1_0N", "3/1_0/2",
+        "0/_1000", "0/1000_", "0/0_01", "0/0_0", "0/1_0M", "0/1_0.5",
+    };
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        edn_result_t r = edn_read_document(inputs[i], 0);
+        assert_int_eq(r.error, EDN_ERROR_INVALID_NUMBER);
+    }
+}
+
 #endif /* EDN_ENABLE_CLOJURE_EXTENSION */
 
 /* Test invalid underscore positions */
@@ -589,6 +621,8 @@ int main(void) {
     run_test_underscore_octal();
     run_test_underscore_binary();
     run_test_underscore_radix_36();
+    run_test_underscore_ratio_denominator();
+    run_test_underscore_invalid_ratio_denominator();
 #endif
 
     /* Invalid position tests */

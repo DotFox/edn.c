@@ -348,6 +348,15 @@ TEST(trailing_colon) {
 TEST(number_boundaries) {
     compare_vector("[1\\a 1N\\b +1.2\\space #_1\\c]");
     compare_vector("[1.0 1e3 1M 0.0M -1.0e3M]");
+#if defined(EDN_ENABLE_EXPERIMENTAL_EXTENSION) && defined(EDN_ENABLE_CLOJURE_EXTENSION)
+    compare_vector("[3/1_000 0/1__000 -1_500/2_000 1/9_223_372_036_854_775_808]");
+    compare_error("[3/1_0_]");
+    compare_error("[0\n 0/1__]");
+    compare_error("[0/0_1]");
+#else
+    compare_error("3/1_000");
+    compare_error("0/1_000");
+#endif
 #ifdef EDN_ENABLE_EXPERIMENTAL_EXTENSION
     compare_vector("[1__2.3__4e+1__0 0.5__0M]");
     compare_error("[1.2_]");

@@ -114,7 +114,9 @@ result is an \fBEDN_TYPE_BIGRATIO\fP, which is not reduced.
 as in \fB1_000_000\fP, \fB3.141_592\fP, \fB1e1_0\fP and \fB4__2\fP\&. Each group of
 underscores must have a digit on both sides. With the Clojure extension,
 the digits must be valid in the given base. For example, \fB0xDEAD_BEEF\fP
-is valid and \fB0xFF_N\fP is invalid.
+is valid and \fB0xFF_N\fP is invalid. With both extensions enabled, digits
+may be grouped on either side of a ratio\(aqs slash. For example,
+\fB3/1_000\fP reads as \fB3/1000\fP and \fB1_500/2_000\fP reduces to \fB3/4\fP\&.
 .SH Strings
 .sp
 A string is enclosed in double quotes and may span several lines. These

@@ -108,7 +108,9 @@ Underscores
 as in ``1_000_000``, ``3.141_592``, ``1e1_0`` and ``4__2``. Each group of
 underscores must have a digit on both sides. With the Clojure extension,
 the digits must be valid in the given base. For example, ``0xDEAD_BEEF``
-is valid and ``0xFF_N`` is invalid.
+is valid and ``0xFF_N`` is invalid. With both extensions enabled, digits
+may be grouped on either side of a ratio's slash. For example,
+``3/1_000`` reads as ``3/1000`` and ``1_500/2_000`` reduces to ``3/4``.
 
 Strings
 =======

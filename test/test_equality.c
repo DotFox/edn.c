@@ -915,6 +915,7 @@ TEST(exact_number_equality) {
         {"0.0_0M", "0.0M", false},
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
         {"1_0/9223372036854775808", "10/9223372036854775808", true},
+        {"10/9_223_372_036_854_775_808", "10/9223372036854775808", true},
         {"-9__223_372_036_854_775_809/3", "-9223372036854775809/3", true},
         {"1_0/9223372036854775808", "-10/9223372036854775808", false},
         {"1_0/9223372036854775808", "11/9223372036854775808", false},
@@ -983,7 +984,7 @@ TEST(bigratio_grouped_keys) {
                                          0);
     assert_int_eq(set.error, EDN_ERROR_DUPLICATE_ELEMENT);
 
-    const char* input = "#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 1_0/9223372036854775808}";
+    const char* input = "#{0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 1_0/9_223_372_036_854_775_808}";
     edn_value_t* values = parse_helper(input);
     edn_value_t* key = parse_helper("10/9223372036854775808");
     assert(values && key);

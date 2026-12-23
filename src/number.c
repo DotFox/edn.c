@@ -169,6 +169,42 @@ static inline bool validate_number_delimiter(edn_parser_t* parser, const char* s
 }
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
+static const char* scan_ratio_denominator(edn_parser_t* parser, const char* start) {
+    advance_char(parser);
+    const char* digits = parser->current;
+    char c = peek_char(parser);
+    if (c < '0' || c > '9') {
+        set_number_error(parser, start, "Expected digit after '/' in ratio");
+        return NULL;
+    }
+
+    if (c == '0') {
+        advance_char(parser);
+        c = peek_char(parser);
+        if (parser->current == parser->end || is_delimiter((unsigned char) c)) {
+            set_number_error(parser, start, "Divide by zero");
+        } else if (c >= '0' && c <= '9') {
+            set_number_error(parser, start, "Leading zeros not allowed in ratio denominator");
+        } else {
+            set_number_error(parser, start, "Invalid character in ratio denominator");
+        }
+        return NULL;
+    }
+
+    if (!scan_number_digits(parser, start, 10))
+        return NULL;
+    c = peek_char(parser);
+    if (c == 'N' || c == 'M' || c == '/') {
+        set_number_error(parser, start, "Suffix not allowed on ratio denominator");
+        return NULL;
+    }
+    if (parser->current < parser->end && !is_delimiter((unsigned char) c)) {
+        set_number_error(parser, start, "Invalid character after ratio denominator");
+        return NULL;
+    }
+    return digits;
+}
+
 /*
  * Binary GCD algorithm (Stein's algorithm)
  */
@@ -742,13 +778,11 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
         }
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-        if (c == '/') {
-            /* Ratio: 0/N */
-            goto create_ratio_zero;
-        }
+        /* A valid denominator of any size leaves the result zero. */
+        if (c == '/' && !scan_ratio_denominator(parser, start))
+            return NULL;
 #endif
 
-        /* Just zero */
         goto create_integer_zero;
     }
 
@@ -812,9 +846,7 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     bool is_bigint_suffix = false;
     bool is_bigdec_suffix = false;
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    bool is_ratio = false;
     const char* denom_start = NULL;
-    const char* denom_end = NULL;
 #endif
 
     if (c == 'N' && radix == 10 && !has_decimal_point && !has_exponent) {
@@ -826,53 +858,9 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     }
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
     else if (c == '/' && radix == 10 && !has_decimal_point && !has_exponent) {
-        /* Ratio notation: numerator/denominator */
-        is_ratio = true;
-        advance_char(parser);
-        denom_start = parser->current;
-        c = peek_char(parser);
-
-        /* Must have at least one digit */
-        if (parser->current >= parser->end || c < '0' || c > '9') {
-            set_number_error(parser, start, "Expected digit after '/' in ratio");
+        denom_start = scan_ratio_denominator(parser, start);
+        if (!denom_start)
             return NULL;
-        }
-
-        /* Check for leading zero */
-        if (c == '0') {
-            advance_char(parser);
-            c = peek_char(parser);
-            if (parser->current >= parser->end || is_delimiter((unsigned char) c)) {
-                set_number_error(parser, start, "Divide by zero");
-                return NULL;
-            }
-
-            if (c >= '0' && c <= '9') {
-                set_number_error(parser, start, "Leading zeros not allowed in ratio denominator");
-                return NULL;
-            }
-
-            set_number_error(parser, start, "Invalid character in ratio denominator");
-            return NULL;
-        }
-
-        /* Parse denominator digits */
-        while (c >= '0' && c <= '9') {
-            advance_char(parser);
-            c = peek_char(parser);
-        }
-
-        denom_end = parser->current;
-
-        if (c == 'N' || c == 'M' || c == '/') {
-            set_number_error(parser, start, "Suffix not allowed on ratio denominator");
-            return NULL;
-        }
-
-        if (parser->current < parser->end && !is_delimiter((unsigned char) c)) {
-            set_number_error(parser, start, "Invalid character after ratio denominator");
-            return NULL;
-        }
     }
 #endif
 
@@ -885,8 +873,8 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
     value->arena = parser->arena;
 
 #ifdef EDN_ENABLE_CLOJURE_EXTENSION
-    if (is_ratio) {
-        /* Try to parse numerator and denominator as int64 */
+    if (denom_start) {
+        const char* denom_end = parser->current;
         int64_t numerator;
         int64_t denominator;
         bool numer_overflow =
@@ -914,15 +902,6 @@ edn_value_t* edn_read_number(edn_parser_t* parser) {
             if (g > 1) {
                 numerator /= g;
                 denominator /= g;
-            }
-
-            /* If numerator is 0, return 0 */
-            if (numerator == 0) {
-                value->type = EDN_TYPE_INT;
-                value->as.integer = 0;
-                value->source_start = start - parser->input;
-                value->source_end = parser->current - parser->input;
-                return value;
             }
 
             /* If denominator is 1, return the integer */
@@ -1204,68 +1183,4 @@ create_bigdec_zero:
     value->source_start = start - parser->input;
     value->source_end = parser->current - parser->input;
     return value;
-
-#ifdef EDN_ENABLE_CLOJURE_EXTENSION
-create_ratio_zero:
-    /* Parse denominator after '/' for 0/N ratio */
-    /* Clojure behavior: 0/N returns integer 0, not a ratio */
-    advance_char(parser);
-    c = peek_char(parser);
-
-    /* Must have at least one digit */
-    if (parser->current >= parser->end || c < '0' || c > '9') {
-        set_number_error(parser, start, "Expected digit after '/' in ratio");
-        return NULL;
-    }
-
-    /* Check for leading zero */
-    if (c == '0') {
-        advance_char(parser);
-        c = peek_char(parser);
-        /* Single zero is divide by zero error */
-        if (parser->current >= parser->end || is_delimiter((unsigned char) c)) {
-            set_number_error(parser, start, "Divide by zero");
-            return NULL;
-        }
-        /* Leading zero followed by more digits is invalid */
-        if (c >= '0' && c <= '9') {
-            set_number_error(parser, start, "Leading zeros not allowed in ratio denominator");
-            return NULL;
-        }
-        /* Any other character after 0 is invalid for denominator */
-        set_number_error(parser, start, "Invalid character in ratio denominator");
-        return NULL;
-    }
-
-    /* Parse denominator digits (we validate, but don't need the value since numerator is 0) */
-    while (c >= '0' && c <= '9') {
-        advance_char(parser);
-        c = peek_char(parser);
-    }
-
-    /* No suffixes allowed on denominator */
-    if (c == 'N' || c == 'M' || c == '/') {
-        set_number_error(parser, start, "Suffix not allowed on ratio denominator");
-        return NULL;
-    }
-
-    /* Must be followed by EOF, whitespace or delimiter */
-    if (parser->current < parser->end && !is_delimiter((unsigned char) c)) {
-        set_number_error(parser, start, "Invalid character after ratio denominator");
-        return NULL;
-    }
-
-    /* 0/N returns integer 0 (Clojure behavior) */
-    value = edn_arena_alloc_value(parser->arena);
-    if (!value) {
-        set_number_error(parser, start, "Out of memory");
-        return NULL;
-    }
-    value->arena = parser->arena;
-    value->type = EDN_TYPE_INT;
-    value->as.integer = 0;
-    value->source_start = start - parser->input;
-    value->source_end = parser->current - parser->input;
-    return value;
-#endif
 }
