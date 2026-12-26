@@ -206,8 +206,30 @@ benchmarks use private symbols and require a static build.
 .sp
 Use CMake with MSVC, MinGW or Clang. Visual Studio can open
 \fBCMakeLists.txt\fP directly. From a developer shell, run \fB\&.\ebuild.bat\fP
-or \fB\&.\ebuild.ps1 \-Test\fP\&. The checkout also contains \fBdocs/WINDOWS.md\fP
-with toolchain\-specific instructions.
+or \fB\&.\ebuild.ps1 \-Test\fP\&. To select a toolchain explicitly, run one of
+these commands from the checkout root:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+cmake \-S . \-B build\-msvc \-G \(dqVisual Studio 17 2022\(dq \-A x64
+cmake \-S . \-B build\-mingw \-G \(dqMinGW Makefiles\(dq \-DCMAKE_BUILD_TYPE=Release
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+For MinGW, put \fBgcc\fP and \fBmingw32\-make\fP on the search path first.
+Build and test from the selected build directory. For example, with MSVC:
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+cd build\-msvc
+cmake \-\-build . \-\-config Release
+ctest \-C Release \-\-output\-on\-failure
+.EE
+.UNINDENT
+.UNINDENT
 .SH WebAssembly
 .sp
 With Emscripten\(aqs \fBemcc\fP on the search path, \fBmake wasm\fP produces
@@ -310,6 +332,23 @@ With CMake, enable \fBEDN_BUILD_BENCHMARKS\fP and run \fBbench_memory\fP,
 \fBbench_lookup\fP, \fBbench_writer\fP, \fBbench_context\fP, \fBbench_stream\fP or \fBbench_integration\fP
 from the repository root so they can find \fBbench/data/\fP\&. The Make target
 \fBbench\-all\fP also runs WebAssembly benchmarks.
+.SH Source overview
+.sp
+The tree reader in \fBsrc/edn.c\fP allocates values in an arena
+(\fBsrc/arena.c\fP). Unescaped strings can refer directly to the input
+buffer, so keep it unchanged until the tree is freed. See \fBedn_read(3)\fP
+for ownership rules.
+.sp
+In \fBsrc/collection.c\fP, nested collections share a stack of pending items.
+Each closing delimiter gives the reader the final item count, so it can
+allocate the collection once and reuse stack pages for later collections.
+Maps store keys and values in parallel arrays. For duplicate checks and
+map and set lookups, see \fBsrc/uniqueness.c\fP and \fBsrc/equality.c\fP\&.
+.sp
+Tagged literals are parsed in \fBsrc/tagged.c\fP\&. The registry in
+\fBsrc/reader.c\fP maps tags to application callbacks described in
+\fBedn_reader_register(3)\fP\&. The streaming event reader lives in
+\fBsrc/stream.c\fP\&.
 .SH Development
 .sp
 Follow the existing C11 style and add tests for new behavior.

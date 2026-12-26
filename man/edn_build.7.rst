@@ -168,8 +168,22 @@ Windows
 
 Use CMake with MSVC, MinGW or Clang. Visual Studio can open
 ``CMakeLists.txt`` directly. From a developer shell, run ``.\build.bat``
-or ``.\build.ps1 -Test``. The checkout also contains ``docs/WINDOWS.md``
-with toolchain-specific instructions.
+or ``.\build.ps1 -Test``. To select a toolchain explicitly, run one of
+these commands from the checkout root:
+
+.. code-block:: bat
+
+   cmake -S . -B build-msvc -G "Visual Studio 17 2022" -A x64
+   cmake -S . -B build-mingw -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+
+For MinGW, put ``gcc`` and ``mingw32-make`` on the search path first.
+Build and test from the selected build directory. For example, with MSVC:
+
+.. code-block:: bat
+
+   cd build-msvc
+   cmake --build . --config Release
+   ctest -C Release --output-on-failure
 
 WebAssembly
 ===========
@@ -264,6 +278,25 @@ With CMake, enable ``EDN_BUILD_BENCHMARKS`` and run ``bench_memory``,
 ``bench_lookup``, ``bench_writer``, ``bench_context``, ``bench_stream`` or ``bench_integration``
 from the repository root so they can find ``bench/data/``. The Make target
 ``bench-all`` also runs WebAssembly benchmarks.
+
+Source overview
+===============
+
+The tree reader in ``src/edn.c`` allocates values in an arena
+(``src/arena.c``). Unescaped strings can refer directly to the input
+buffer, so keep it unchanged until the tree is freed. See **edn_read(3)**
+for ownership rules.
+
+In ``src/collection.c``, nested collections share a stack of pending items.
+Each closing delimiter gives the reader the final item count, so it can
+allocate the collection once and reuse stack pages for later collections.
+Maps store keys and values in parallel arrays. For duplicate checks and
+map and set lookups, see ``src/uniqueness.c`` and ``src/equality.c``.
+
+Tagged literals are parsed in ``src/tagged.c``. The registry in
+``src/reader.c`` maps tags to application callbacks described in
+**edn_reader_register(3)**. The streaming event reader lives in
+``src/stream.c``.
 
 Development
 ===========

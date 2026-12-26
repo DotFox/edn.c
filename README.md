@@ -33,8 +33,8 @@ the data format used by Clojure.
 
 ## Contributing
 
-See the [development guide](man/edn_build.7.rst#development) and the design notes
-on [architecture](docs/DESIGN.md) and [custom readers](docs/READER_DESIGN.md).
+See the [development guide](man/edn_build.7.rst#development) for build and test
+instructions and the [source overview](man/edn_build.7.rst#source-overview) for parser internals.
 
 ## License
 
